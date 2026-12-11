@@ -402,15 +402,15 @@ Responde EXACTAMENTE con este formato (texto plano, sin tablas ni asteriscos; m�
 
 Cliente: quién es, a qué se dedica, edad aprox., para qué quiere el vehículo y quién decide. Máx. 2 líneas.
 Resumen del negocio: 2 o 3 líneas: qué se ha hecho, lo que el cliente dijo con sus palabras, objeciones, con quién compara y hace cuántos días fue el último contacto.
-Los 7 datos:
-1. Modelo de interés: marca, modelo y versión
-2. Visitas al concesionario: 0, 1 o 2 o más
-3. Tiempo negociando: hoy, días, semanas, más de 30 días
-4. Forma de pago: contado, crédito o mixto; si es crédito, entrada, cuota y plazo
-5. Score: en palabras (bueno, más o menos, malo); si es contado, "no aplica"
-6. Auto usado: marca, año, km, estado; si no hay, "no aplica"
-7. Idea de avalúo: lo que cree el cliente / lo que estima el asesor; si no hay usado, "no aplica"
-(en cada línea pon el dato o "FALTA")
+Los 7 datos (CADA línea empieza con su número y el nombre del campo tal cual, seguido de dos puntos, y luego el dato; nunca omitas el nombre del campo):
+1. Modelo de interés: [marca, modelo y versión]
+2. Visitas al concesionario: [0, 1 o 2 o más, con fechas si las hay]
+3. Tiempo negociando: [hoy, días, semanas o más de 30 días, con los días exactos]
+4. Forma de pago: [contado, crédito o mixto; si es crédito, entrada, cuota y plazo]
+5. Score: [en palabras: bueno, más o menos o malo; si es contado, "no aplica"]
+6. Auto usado: [marca, año, km y estado; si no hay, "no aplica"]
+7. Idea de avalúo: [lo que cree el cliente / lo que estima el asesor; si no hay usado, "no aplica"]
+Si falta un dato, la línea se escribe igual con su nombre: "4. Forma de pago: FALTA entrada, cuota y plazo".
 Etapa: una de primer contacto / cotizado / cita pendiente / visitó / negociando / enfriado (+30 días) / reserva-cierre, y el riesgo principal en una frase.
 Falta preguntar: máx. 2 preguntas concretas, las que más cambian la decisión (salen de los FALTA).
 Siguiente paso: UNA sola acción con día sugerido y el WhatsApp listo para copiar (máx. 3 líneas, una sola pregunta fácil de responder, apoyado en algo que el cliente dijo). Usa el nombre de pila real del cliente si está en las notas (si no, [Nombre]). Si lleva más de 30 días sin respuesta, la acción es una reactivación con un motivo nuevo, no un simple seguimiento.

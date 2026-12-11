@@ -52,32 +52,40 @@ Paso 3. "sensible": true si el texto incluye cédula, número de cuenta, direcci
 Responde SOLO un JSON, sin texto extra:
 {"tipo":"caso|general","sensible":false,"modelo":0,"objetivo":0,"tiempo":0,"visitas":0,"pago":0,"score":null,"usado":null,"ultima":0,"decisor":0,"contexto":0}`;
 
-export function interpretar(texto) {
+const SUFIJO_NOTA = `
+
+MODO NOTA: el texto empieza con "Nota:" y son las NOTAS DEL CRM que el asesor pegó sobre un cliente. Aquí se mide qué tan completo está el registro del cliente en esas notas, no la pregunta del asesor.
+- "tipo" es "caso" siempre que las notas hablen de un cliente concreto; "general" solo si no hay cliente.
+- "objetivo" va en null (no aplica: el asesor no lo escribe en las notas).
+- "sensible" va en false (los datos personales en las notas son esperados).
+- El resto de criterios se califican según lo que las notas SÍ registran (0 = no está, 1 = vago, 2 = completo y claro).`;
+
+export function interpretar(texto, { modoNota = false } = {}) {
   const m = String(texto || "").match(/\{[\s\S]*\}/);
   if (!m) return null;
   let j;
   try { j = JSON.parse(m[0]); } catch { return null; }
   if (j.tipo !== "caso" && j.tipo !== "general") return null;
-  const sensible = j.sensible === true;
+  const sensible = modoNota ? false : j.sensible === true; // en modo Nota los datos personales son esperados
   if (j.tipo === "general") return { tipo: "general", sensible };
   const detalle = {};
   for (const c of CRITERIOS) {
     const v = j[c.k];
-    if (v === null && NO_APLICA_OK.has(c.k)) detalle[c.k] = null;
+    if (v === null && (NO_APLICA_OK.has(c.k) || (modoNota && c.k === "objetivo"))) detalle[c.k] = null;
     else detalle[c.k] = [0, 1, 2].includes(Number(v)) ? Number(v) : 0;
   }
   return { tipo: "caso", sensible, detalle, total: calcularIP(detalle) };
 }
 
 // Califica una consulta y guarda el resultado. Nunca lanza error (corre en segundo plano).
-export async function calificarYGuardar({ admin, anthropic, modelo, logId, pregunta }) {
+export async function calificarYGuardar({ admin, anthropic, modelo, logId, pregunta, modoNota = false }) {
   try {
     if (!logId || !pregunta) return;
     const r = await anthropic.messages.create({
-      model: modelo, max_tokens: 300, system: SISTEMA,
-      messages: [{ role: "user", content: `Texto del asesor:\n"""\n${String(pregunta).slice(0, 4000)}\n"""` }],
+      model: modelo, max_tokens: 300, system: modoNota ? SISTEMA + SUFIJO_NOTA : SISTEMA,
+      messages: [{ role: "user", content: `Texto del asesor:\n"""\n${String(pregunta).slice(0, modoNota ? 12000 : 4000)}\n"""` }],
     });
-    const res = interpretar(r.content.filter((b) => b.type === "text").map((b) => b.text).join(""));
+    const res = interpretar(r.content.filter((b) => b.type === "text").map((b) => b.text).join(""), { modoNota });
     if (!res) return;
     const fila = { ip_tipo: res.tipo, ip_sensible: res.sensible, ip_en: new Date().toISOString() };
     if (res.tipo === "caso") { fila.ip_total = res.total; fila.ip_detalle = res.detalle; }

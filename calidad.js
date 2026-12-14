@@ -58,6 +58,7 @@ MODO NOTA: el texto empieza con "Nota:" y son las NOTAS DEL CRM que el asesor pe
 - "tipo" es "caso" siempre que las notas hablen de un cliente concreto; "general" solo si no hay cliente.
 - "objetivo" va en null (no aplica: el asesor no lo escribe en las notas).
 - "sensible" va en false (los datos personales en las notas son esperados).
+- "visitas": si en cualquier parte de las notas el cliente tiene origen «Showroom», o aparece «Cliente visitó salón / visita showroom / visitó la agencia», puntúa 2 (hay visita registrada); si solo hay citas agendadas, llamadas o WhatsApp sin evidencia de visita, 0 si no se registra que nunca vino, 1 si las notas dicen claramente que solo hubo gestión remota.
 - El resto de criterios se califican según lo que las notas SÍ registran (0 = no está, 1 = vago, 2 = completo y claro).`;
 
 export function interpretar(texto, { modoNota = false } = {}) {

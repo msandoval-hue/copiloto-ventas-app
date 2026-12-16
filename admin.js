@@ -4,7 +4,7 @@ import { procesarCsv, agregar } from "./mercado.js";
 
 const TZ = "America/Guayaquil";
 const hoyEC = () => new Intl.DateTimeFormat("en-CA", { timeZone: TZ }).format(new Date());
-const ROLES = ["admin", "vendedor"];
+const ROLES = ["admin", "vendedor", "jefe"];
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 const str = (v, max) => (typeof v === "string" ? v.trim().slice(0, max) : undefined);
@@ -110,7 +110,8 @@ export function registrarAdmin(app, { admin, auth, invalidarEmpresas, invalidarB
       if (v.error) return mal(res, v.error);
       const c = v.cambios;
       if (!c.nombre) return mal(res, "El nombre es obligatorio");
-      if (c.rol === "vendedor" && !c.empresa_id) return mal(res, "Un vendedor necesita una empresa asignada");
+      if ((c.rol === "vendedor" || c.rol === "jefe") && !c.empresa_id) return mal(res, "Un vendedor o un jefe necesita una empresa asignada");
+      if (c.rol === "jefe" && !c.sucursal_id) return mal(res, "Un jefe necesita una sucursal asignada: solo verá a los asesores de esa sucursal");
 
       const { data: creado, error: e1 } = await admin.auth.admin.createUser({ email, password, email_confirm: true });
       if (e1 || !creado?.user) {
@@ -132,7 +133,7 @@ export function registrarAdmin(app, { admin, auth, invalidarEmpresas, invalidarB
     try {
       const id = req.params.id;
       const b = req.body || {};
-      const { data: actual } = await admin.from("perfiles").select("id,empresa_id,rol").eq("id", id).maybeSingle();
+      const { data: actual } = await admin.from("perfiles").select("id,empresa_id,rol,sucursal_id").eq("id", id).maybeSingle();
       if (!actual) return res.status(404).json({ error: "Usuario no encontrado" });
       if (id === req.perfil.id && ((b.rol !== undefined && b.rol !== "admin") || b.activo === false))
         return mal(res, "No puedes quitarte el rol de administrador ni desactivarte a ti mismo");
@@ -142,7 +143,9 @@ export function registrarAdmin(app, { admin, auth, invalidarEmpresas, invalidarB
       if (v.cambios.empresa_id !== undefined && v.cambios.empresa_id !== actual.empresa_id && b.sucursal_id === undefined) v.cambios.sucursal_id = null;
       const rolFinal = v.cambios.rol ?? actual.rol;
       const empFinal = v.cambios.empresa_id !== undefined ? v.cambios.empresa_id : actual.empresa_id;
-      if (rolFinal === "vendedor" && !empFinal) return mal(res, "Un vendedor necesita una empresa asignada");
+      if ((rolFinal === "vendedor" || rolFinal === "jefe") && !empFinal) return mal(res, "Un vendedor o un jefe necesita una empresa asignada");
+      const sucFinal = v.cambios.sucursal_id !== undefined ? v.cambios.sucursal_id : actual.sucursal_id;
+      if (rolFinal === "jefe" && !sucFinal) return mal(res, "Un jefe necesita una sucursal asignada: solo verá a los asesores de esa sucursal");
       const cambiaClave = b.password !== undefined && b.password !== "";
       if (cambiaClave && (typeof b.password !== "string" || b.password.length < 8)) return mal(res, "La clave nueva debe tener al menos 8 caracteres");
       if (Object.keys(v.cambios).length) {

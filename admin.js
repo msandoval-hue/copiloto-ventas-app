@@ -156,6 +156,11 @@ export function registrarAdmin(app, { admin, auth, invalidarEmpresas, invalidarB
         const { error } = await admin.auth.admin.updateUserById(id, { password: b.password });
         if (error) return falla(res, error, "No se pudo cambiar la clave");
       }
+      // Usuario inactivo = no puede iniciar sesión (se bloquea en Supabase Auth); al reactivarlo se desbloquea
+      if (v.cambios.activo !== undefined) {
+        const { error } = await admin.auth.admin.updateUserById(id, { ban_duration: v.cambios.activo ? "none" : "876000h" });
+        if (error) return falla(res, error, "El perfil se guardó, pero no se pudo " + (v.cambios.activo ? "desbloquear" : "bloquear") + " el inicio de sesión. Intenta de nuevo");
+      }
       res.json({ ok: true });
     } catch (e) {
       falla(res, e, "No se pudo guardar");

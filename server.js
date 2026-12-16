@@ -8,6 +8,7 @@ import { createClient } from "@supabase/supabase-js";
 import { readFileSync } from "fs";
 import { pathToFileURL } from "url";
 import { registrarCasillero } from "./casillero.js";
+import { activaEquipo, prepararEquipo, extraerNota, MENU_EQUIPO } from "./equipo.js";
 import { registrarAdmin } from "./admin.js";
 import { registrarFichasAdmin } from "./fichas_admin.js";
 import { cargarFichas, textoFichas, TOOLS_FICHAS, NOMBRES_FICHAS, ejecutarFichas } from "./fichas.js";
@@ -444,6 +445,7 @@ Reglas:
       if (!messages.length) return res.status(400).json({ error: "Sin mensajes" });
       const ultima = [...messages].reverse().find((m) => m.role === "user")?.content || "";
       const modoNota = ES_NOTA.test(ultima);
+      const modoEquipo = activaEquipo(p, (req.body.messages || []).slice(-12).map((m) => ({ role: m.role === "assistant" ? "assistant" : "user", content: String(m.content || "") }))); // solo jefe o admin: la decisión la toma el servidor con el rol de la base
       const base_log = { vendedor_id: p.id, empresa_id: empresaId, sucursal_id: p.sucursal_id, pregunta: ultima };
 
       // Límite diario (el admin no tiene límite)
@@ -462,6 +464,35 @@ Reglas:
             usadas,
             limite,
           });
+        }
+      }
+
+      if (modoEquipo) {
+        try {
+          const eq = await prepararEquipo({ admin, perfil: p, empresaId, mensajes: messages });
+          let reply;
+          const uso = { entrada: 0, salida: 0 };
+          if (eq.aviso) reply = eq.aviso;
+          else {
+            const rr = await anthropic.messages.create({
+              model, max_tokens: 2500,
+              system: [
+                { type: "text", text: await conocimiento.obtener(), cache_control: { type: "ephemeral" } },
+                { type: "text", text: eq.system },
+              ],
+              messages,
+            });
+            uso.entrada = (rr.usage?.input_tokens || 0) + (rr.usage?.cache_creation_input_tokens || 0) + (rr.usage?.cache_read_input_tokens || 0);
+            uso.salida = rr.usage?.output_tokens || 0;
+            reply = rr.content.filter((b) => b.type === "text").map((b) => b.text).join("") || "No pude armar el análisis. Intenta de nuevo.";
+          }
+          reply += "\n\n" + MENU_EQUIPO;
+          const log_id = await registrar({ ...base_log, estado: "ok", respuesta: reply, modelo: model, tokens_entrada: uso.entrada, tokens_salida: uso.salida });
+          return res.json({ reply, log_id, usadas, limite });
+        } catch (e) {
+          console.error(e);
+          await registrar({ ...base_log, estado: "error", modelo: model });
+          return res.status(500).json({ error: "No se pudo armar el análisis del equipo, intenta de nuevo" });
         }
       }
 
@@ -532,6 +563,11 @@ Reglas:
       });
       res.json({ reply, log_id, usadas, limite });
       // Calidad de la pregunta: solo al abrir un caso (primer mensaje del chat); en segundo plano, sin demorar al asesor
+      const camposNota = modoNota ? extraerNota(reply) : {};
+      if (log_id && Object.keys(camposNota).length) {
+        // guarda etapa, visitas y completitud de la nota para el análisis del jefe (en segundo plano)
+        admin.from("consultas_log").update(camposNota).eq("id", log_id).then(({ error }) => { if (error) console.error("nota_*:", error.message); });
+      }
       if (log_id && messages.length === 1) {
         calificarYGuardar({ admin, anthropic, modelo: process.env.CALIFICADOR_MODEL || "claude-haiku-4-5-20251001", logId: log_id, pregunta: ultima, modoNota });
       }

@@ -8,7 +8,7 @@ const ES_NOTA = /^\s*notas?\s*:/i;
 const MIN_CONSULTAS = 5; // por debajo, no se juzga al asesor
 
 export const MENU_EQUIPO =
-  "¿Qué quieres ver? 1 Negocios en riesgo · 2 Quién no lleva clientes a visita · 3 Un asesor (escribe su nombre) · 4 Temas para capacitar · 5 Reunión del lunes";
+  "¿Qué quieres ver? 1 Negocios en riesgo · 2 Quién no lleva clientes a visita · 3 Un asesor (escribe su nombre) · 4 Temas para capacitar · 5 Reunión del lunes · 6 Oportunidades de crédito (F&I)";
 
 export const puedeUsarEquipo = (perfil) => perfil?.rol === "jefe" || perfil?.rol === "admin";
 
@@ -54,6 +54,10 @@ export function extraerNota(reply) {
   out.nota_tiempo = limpiar(fila(3), 60) || null;
   const c = t.match(/Completo:\s*(\d)\s*de\s*7/i);
   if (c) out.nota_completos = parseInt(c[1]);
+  const cr = t.match(/Cr[eé]dito F&I:\s*(Alto|Posible|Bajo|Sin se[nñ]ales)/i);
+  if (cr) out.nota_credito = sinAcentos(cr[1]).startsWith("sin") ? "sin_senales" : sinAcentos(cr[1]);
+  const fi = t.match(/Derivado a F&I:\s*(S[ií]|No)/i);
+  if (fi) out.nota_fi = /^s/i.test(sinAcentos(fi[1])) ? "si" : "no";
   const e = t.match(/^\s*Etapa:\s*(.+)$/im);
   if (e) {
     const linea = e[1].trim();
@@ -80,7 +84,7 @@ export async function prepararEquipo({ admin, perfil, empresaId, mensajes }) {
   if (!asesores?.length) return { aviso: "No hay asesores activos en tu sucursal para analizar." };
 
   const campos = "vendedor_id,created_at,pregunta,estado,ip_tipo,ip_total,ip_detalle";
-  const camposNota = ",nota_etapa,nota_riesgo,nota_visitas,nota_modelo,nota_tiempo,nota_completos";
+  const camposNota = ",nota_etapa,nota_riesgo,nota_visitas,nota_modelo,nota_tiempo,nota_completos,nota_credito,nota_fi";
   const consulta = (c) => admin.from("consultas_log").select(c).in("vendedor_id", asesores.map((a) => a.id))
     .gte("created_at", new Date(desde).toISOString()).eq("estado", "ok").order("created_at", { ascending: false }).limit(5000);
   let notasOk = true;
@@ -118,6 +122,8 @@ export async function prepararEquipo({ admin, perfil, empresaId, mensajes }) {
       notas_con_visita: vis("si") + vis("probable"),
       notas_sin_visita_solo_telefono_whatsapp: vis("no"),
       notas_etapas: etapas,
+      notas_credito_alto_o_posible: notas.filter((n) => n.nota_credito === "alto" || n.nota_credito === "posible").length,
+      credito_sin_derivar_a_fi: notas.filter((n) => (n.nota_credito === "alto" || n.nota_credito === "posible") && n.nota_fi !== "si").length,
       completitud_media_de_7_datos: prom(notas.map((n) => n.nota_completos).filter((x) => x != null)),
       casos_evaluados: casos.length,
       calidad_media_0_100: prom(casos.map((c) => c.ip_total)),
@@ -134,6 +140,8 @@ export async function prepararEquipo({ admin, perfil, empresaId, mensajes }) {
     notas_crm: totalNotas,
     notas_con_visita: resumen.reduce((s, r) => s + r.notas_con_visita, 0),
     notas_sin_visita: resumen.reduce((s, r) => s + r.notas_sin_visita_solo_telefono_whatsapp, 0),
+    notas_credito_alto_o_posible: resumen.reduce((s, r) => s + r.notas_credito_alto_o_posible, 0),
+    credito_sin_derivar_a_fi: resumen.reduce((s, r) => s + r.credito_sin_derivar_a_fi, 0),
     calidad_media: prom(resumen.map((r) => r.calidad_media_0_100).filter((x) => x != null)),
     asesores_sin_actividad_7_dias: resumen.filter((r) => r.ultimos_7_dias === 0).map((r) => r.asesor),
   };
@@ -142,7 +150,7 @@ export async function prepararEquipo({ admin, perfil, empresaId, mensajes }) {
   const nombreDe = new Map(asesores.map((a) => [a.id, a.nombre]));
   const casosNota = filas.filter((f) => ES_NOTA.test(f.pregunta || "") && (f.nota_etapa || f.nota_riesgo))
     .filter((f) => !foco || f.vendedor_id === foco.id).slice(0, foco ? 25 : 60)
-    .map((f) => ({ asesor: nombreDe.get(f.vendedor_id), fecha: fechaEc(f.created_at), modelo: f.nota_modelo, etapa: f.nota_etapa, visita: f.nota_visitas, tiempo_negociando: f.nota_tiempo, completos_de_7: f.nota_completos, riesgo: f.nota_riesgo }));
+    .map((f) => ({ asesor: nombreDe.get(f.vendedor_id), fecha: fechaEc(f.created_at), modelo: f.nota_modelo, etapa: f.nota_etapa, visita: f.nota_visitas, credito: f.nota_credito, derivado_a_fi: f.nota_fi, tiempo_negociando: f.nota_tiempo, completos_de_7: f.nota_completos, riesgo: f.nota_riesgo }));
 
   // lo que preguntan (sin notas ni textos con datos personales largos)
   const preguntas = filas.filter((f) => !ES_NOTA.test(f.pregunta || "") && !ES_EQUIPO.test(f.pregunta || "") && (!foco || f.vendedor_id === foco.id))
@@ -171,6 +179,7 @@ SEGÚN LO QUE PIDA EL JEFE (puede escribir el número del menú o la palabra):
 - 2 / visitas: QUIÉN NO LLEVA CLIENTES A VISITA. Por asesor: notas con visita vs solo teléfono o WhatsApp, y quién cae en gestión remota. Una acción para lograr la visita.
 - 3 / un asesor: ${foco ? `PERFIL DE ${foco.toUpperCase()}.` : "PERFIL DE UN ASESOR. Si el jefe no nombró uno, pídelo en una línea con los nombres del equipo."} Qué hace bien, su criterio más débil, sus casos fríos, su tendencia, y una guía para la reunión uno a uno: 3 preguntas para hacerle y 1 compromiso para pedirle.
 - 4 / temas: TEMAS PARA CAPACITAR. Agrupa "preguntas_recientes" en 3 a 5 temas (precios, financiamiento, objeciones, comparativos…), con ejemplos breves y quiénes los preguntan; propón qué reforzar esta semana.
+- 6 / crédito / F&I: OPORTUNIDADES DE CRÉDITO. Por asesor: notas con crédito «alto» o «posible» y cuántas NO fueron derivadas a F&I (campos notas_credito_alto_o_posible y credito_sin_derivar_a_fi; el detalle por caso está en "casos_de_notas_crm"). Di quién deja pasar más oportunidades, cuántas hay en total, y una acción por asesor (derivar hoy, completar forma de pago). Aclara que «posible» es una señal inferida de las notas, no un cliente confirmado para crédito; recomienda que F&I haga la llamada de calificación.
 - 5 / lunes: REUNIÓN DEL LUNES. Agenda de 15 minutos: 1 logro por reconocer, 2 problemas con datos, 1 compromiso por asesor. Máx. 200 palabras.
 - Cualquier otra pregunta: respóndela con los datos; si no se puede con ellos, dilo y di qué dato faltaría.
 Formato: texto claro, sin emojis, tablas solo cuando se indique. No añadas el menú: el sistema lo agrega.`;

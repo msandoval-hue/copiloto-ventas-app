@@ -2,9 +2,9 @@
 // Los datos los calcula este módulo desde consultas_log (nunca el modelo); el modelo solo los interpreta.
 // La restricción de rol se aplica en el servidor (puedeUsarEquipo): un vendedor que escriba "Equipo:" recibe el chat normal.
 import { CRITERIOS, porCriterio } from "./calidad.js";
+import { ES_NOTA } from "./nota.js";
 
 export const ES_EQUIPO = /^\s*equipos?\s*:/i;
-const ES_NOTA = /^\s*notas?\s*:/i;
 const MIN_CONSULTAS = 5; // por debajo, no se juzga al asesor
 
 export const MENU_EQUIPO =

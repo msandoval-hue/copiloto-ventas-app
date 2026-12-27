@@ -278,12 +278,6 @@ export function createApp({ admin, newAnon, anthropic, base, model }) {
   }
 
   app.get("/health", (_req, res) => res.send("ok"));
-  // DIAGNÓSTICO TEMPORAL: lista las rutas /api/admin/crm registradas (borrar después)
-  app.get("/health/rutas", (_req, res) => {
-    let pila = app._router?.stack; if (!pila) { try { pila = app.router?.stack; } catch { /* */ } } pila = pila || [];
-    const rutas = pila.filter((l) => l.route).map((l) => Object.keys(l.route.methods).join(",").toUpperCase() + " " + l.route.path);
-    res.json({ total: rutas.length, crm: rutas.filter((r) => /crm/i.test(r)), admin: rutas.filter((r) => /admin/i.test(r)).length, crmImportado: typeof registrarCrm });
-  });
 
   app.post("/api/login", limitarLogin, async (req, res) => {
     const { email, password } = req.body || {};

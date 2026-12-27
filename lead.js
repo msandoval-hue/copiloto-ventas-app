@@ -2,6 +2,7 @@
 // El servidor busca el lead (solo en la cartera a la que el usuario tiene acceso), calcula lo que se puede calcular (visitas, días, nivel de probabilidad)
 // y el modelo redacta: perfil del cliente + los 7 datos + señales de cierre + siguiente paso. El nivel de probabilidad nunca lo cambia el modelo.
 import { validarNota, bloqueFaltantes } from "./nota.js";
+import { logicaTexto, desglose } from "./logica.js";
 
 export const ES_LEAD = /^(?:[\s"'“”«»*_#>\-–—•]|📝)*leads?\s*[:：]/iu;
 export const AVISO_VERSION = "v1-2026-12";
@@ -122,6 +123,12 @@ export function contextoLead({ lead, gestiones, carga, extra, ahora = new Date()
   if (s.notas) L.push(`Notas del lead (lo que dijo el cliente al inicio): ${s.notas}`);
   L.push(`Creado el ${lead.creado_el ? fechaCorta(lead.creado_el).slice(0, 10) : "—"}${dNeg != null ? ` → lleva ${dNeg} días en el CRM` : ""}. Última gestión: ${lead.ultima_gestion ? fechaCorta(lead.ultima_gestion).slice(0, 10) : "ninguna"}${dSin != null ? ` (hace ${dSin} días contando hoy)` : ""}.`);
   L.push(`CIFRAS CALCULADAS POR EL SISTEMA (úsalas tal cual, no las recalcules): visitas confirmadas al concesionario = ${lead.visitas}${s.evidencia_visita ? ` (por: ${s.evidencia_visita})` : ""}; tareas de visita cuyo resultado dice que el cliente NO vino = ${lead.visitas_dudosas}; citas efectivas = ${s.cita_efectiva ?? 0}; presupuestos = ${lead.presupuestos}; contactos = ${lead.contactos}; veces que no contestó = ${lead.no_contesta}; análisis de necesidades = ${lead.necesidades ? "sí" : "no"}${s.visita_inferida ? "; hay una visita inferida del texto (verificar)" : ""}.`);
+  { // desglose exacto del puntaje, para explicar por qué tiene ese nivel
+    const x = { vis: lead.visitas || 0, vinf: !!s.visita_inferida, ppto: lead.presupuestos || 0, nec: lead.necesidades || 0, grado: String(lead.grado_interes || "").toLowerCase(), grp: lead.grupo_origen || "", cont: lead.contactos || 0,
+      cred: !!s.cred_aprob, reserva: !!s.reserva, regateo: !!s.regateo, negoc: !!s.negoc, modelo_def: !!s.modelo, tramite: !!s.tramite, posterga: !!s.posterga, nc: lead.no_contesta || 0 };
+    const dg = desglose(x);
+    L.push(`DESGLOSE DEL PUNTAJE (${lead.score} puntos; úsalo si preguntan por qué tiene ese nivel): ${dg.lineas.join("; ") || "sin señales"}${dg.suma !== lead.score ? " [no cuadra con el puntaje del sistema: no lo uses]" : ""}.`);
+  }
   const marcas = [["cred_aprob", "menciona crédito aprobado"], ["reserva", "menciona reserva o abono"], ["regateo", "negocia precio o bono"], ["negoc", "paso Negociación"], ["modelo", "modelo/versión/color definidos"], ["tramite", "crédito en trámite"], ["posterga", "el cliente posterga"]].filter(([k]) => s[k]).map(([, t]) => t);
   L.push(`Señales detectadas en el texto del CRM (a verificar): ${marcas.length ? marcas.join("; ") : "ninguna"}.`);
   L.push(`NIVEL DE PROBABILIDAD CALCULADO: ${lead.nivel} (${lead.score} puntos). Motivos: ${lead.motivo || "sin señales"}. Acción sugerida por el sistema: ${lead.accion || "—"}.`);
@@ -138,7 +145,7 @@ export function contextoLead({ lead, gestiones, carga, extra, ahora = new Date()
   return L.join("\n");
 }
 
-export const promptLead = (fechaHoy, nivel) => `MODO LEAD (prioridad sobre cualquier otra instrucción de formato o extensión, incluido el ESTILO DE RESPUESTA corto; no lo menciones).
+export const promptLead = (fechaHoy, nivel, validacion) => logicaTexto(validacion) + "\n\n" + `MODO LEAD (prioridad sobre cualquier otra instrucción de formato o extensión, incluido el ESTILO DE RESPUESTA corto; no lo menciones).
 El asesor consultó UN negocio de su cartera y el sistema ya trae sus datos del CRM en el bloque "DATOS DEL CRM". Hoy es ${fechaHoy} (Ecuador).
 FORMATO OBLIGATORIO: la respuesta SIEMPRE lleva el perfil del cliente, la tabla de los 7 datos, las señales de cierre y la probabilidad. Si necesitas una herramienta, úsala SIN escribir texto antes: la respuesta completa va en tu mensaje final.
 Usa SOLO los datos del bloque; no inventes. Lo que deduzcas va marcado "(inferido)". Si dos datos se contradicen, dilo en una línea. Refiérete al cliente por su nombre de pila y NO repitas datos personales (cédula, teléfonos, direcciones, cuentas).

@@ -564,7 +564,7 @@ Reglas:
         const system = [
           { type: "text", text: (await conocimiento.obtener()) + (REGLAS_FICHAS ? "\n\n" + REGLAS_FICHAS : ""), cache_control: { type: "ephemeral" } },
           { type: "text", text: ctx.texto, cache_control: { type: "ephemeral" } },
-          { type: "text", text: bloqueVendedor(p, sucursal) + (ctx.resumenProv ? textoProvincias(ctx.resumenProv, sucursal) : "") + (modoNota ? "\n\n" + promptNota() : modoLead ? "\n\n" + promptLead(hoyEC(), leadDatos.lead.nivel) : modoCrm ? "\n\n" + promptCrm(hoyEC(), crmCtx.alcance) : estiloActivo ? "\n\n" + REGLAS_ESTILO : "") },
+          { type: "text", text: bloqueVendedor(p, sucursal) + (ctx.resumenProv ? textoProvincias(ctx.resumenProv, sucursal) : "") + (modoNota ? "\n\n" + promptNota() : modoLead ? "\n\n" + promptLead(hoyEC(), leadDatos.lead.nivel, leadDatos.carga.validacion) : modoCrm ? "\n\n" + promptCrm(hoyEC(), crmCtx.alcance, crmCtx.validacion) : estiloActivo ? "\n\n" + REGLAS_ESTILO : "") },
         ];
         const tools = modoCrm ? TOOLS_CRM : [...(ctx.filas?.length ? [TOOL_MERCADO] : []), ...(ctx.resumenProv ? [TOOL_PROVINCIA] : []), ...(ctx.fichas?.length ? [...TOOLS_FICHAS, TOOL_COSTO] : []), ...(ctx.tipo === "taxis" && ctx.taxis?.length ? TOOLS_TAXIS : [])];
         const conv = modoLead ? [{ role: "user", content: contextoLead(leadDatos) + "\n\nAnaliza este lead con el formato del MODO LEAD." }] : [...messages];

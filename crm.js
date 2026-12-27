@@ -67,6 +67,9 @@ export function filaLead(l, { empresaId, cargaId, perfilPorNombre }) {
       notas: txt(l.notas, 600) || "", evidencia_visita: txt(l.evidencia_visita, 120) || "", visita_inferida: !!l.visita_inferida, cita_efectiva: ent(l.cita_efectiva),
       otros_leads_abiertos: (Array.isArray(l.otros_leads_abiertos) ? l.otros_leads_abiertos : []).slice(0, 5).map((x) => String(x).slice(0, 40)),
       duplicado_de: l.duplicado_de ? String(l.duplicado_de).slice(0, 40) : null,
+      ind: l.ind && typeof l.ind === "object"
+        ? { h1c: Number.isFinite(Number(l.ind.h1c)) && l.ind.h1c !== null ? Number(l.ind.h1c) : null, g7: ent(l.ind.g7), g14: ent(l.ind.g14), ult_evento: /^\d{4}-\d{2}-\d{2}$/.test(String(l.ind.ult_evento || "")) ? l.ind.ult_evento : null }
+        : null,
     },
     actualizado_el: new Date().toISOString(),
   };

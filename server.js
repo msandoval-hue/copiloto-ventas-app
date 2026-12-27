@@ -12,6 +12,7 @@ import { activaEquipo, prepararEquipo, extraerNota, MENU_EQUIPO } from "./equipo
 import { ES_NOTA, validarNota, bloqueFaltantes, asegurarNota, INSTRUCCION_REPARAR } from "./nota.js";
 import { registrarAdmin } from "./admin.js";
 import { registrarCrm } from "./crm.js";
+import { ES_CRM, activaCrm, prepararCrm, interpretarCrm, textoMenu, TOOLS_CRM, NOMBRES_CRM, ejecutarCrm, promptCrm, pieCrm } from "./crmchat.js";
 import { ES_LEAD, prepararLead, contextoLead, promptLead, asegurarLead, INSTRUCCION_REPARAR_LEAD, cerrarRespuestaLead } from "./lead.js";
 import { registrarFichasAdmin } from "./fichas_admin.js";
 import { cargarFichas, textoFichas, TOOLS_FICHAS, NOMBRES_FICHAS, ejecutarFichas } from "./fichas.js";
@@ -454,8 +455,9 @@ Reglas:
       const ultima = [...messages].reverse().find((m) => m.role === "user")?.content || "";
       const modoNota = ES_NOTA.test(ultima);
       const modoLead = !modoNota && ES_LEAD.test(ultima);
-      const modoEquipo = !modoLead && activaEquipo(p, (req.body.messages || []).slice(-12).map((m) => ({ role: m.role === "assistant" ? "assistant" : "user", content: String(m.content || "") }))); // solo jefe o admin: la decisión la toma el servidor con el rol de la base
-      const base_log = { vendedor_id: p.id, empresa_id: empresaId, sucursal_id: p.sucursal_id, pregunta: modoLead ? "lead: (consulta de cartera)" : ultima };
+      const modoCrm = !modoNota && !modoLead && activaCrm(p, (req.body.messages || []).slice(-12).map((m) => ({ role: m.role === "assistant" ? "assistant" : "user", content: String(m.content || "") })));
+      const modoEquipo = !modoLead && !modoCrm && activaEquipo(p, (req.body.messages || []).slice(-12).map((m) => ({ role: m.role === "assistant" ? "assistant" : "user", content: String(m.content || "") }))); // solo jefe o admin: la decisión la toma el servidor con el rol de la base
+      const base_log = { vendedor_id: p.id, empresa_id: empresaId, sucursal_id: p.sucursal_id, pregunta: modoLead ? "lead: (consulta de cartera)" : modoCrm ? ultima.slice(0, 400) : ultima };
 
       // Modo lead: primero se busca el lead (aviso, permisos, coincidencias); las respuestas sin análisis no gastan consulta del día
       let leadDatos = null;
@@ -470,6 +472,33 @@ Reglas:
         } catch (e) {
           console.error("lead:", e?.message || e);
           return res.status(500).json({ error: "No pude consultar el lead, intenta de nuevo" });
+        }
+      }
+
+      // Modo crm: permisos, aviso de datos y cartera en memoria; las respuestas sin análisis no gastan consulta del día
+      let crmCtx = null;
+      if (modoCrm) {
+        try {
+          const prep = await prepararCrm({ admin, perfil: p, empresaId });
+          if (prep.directo) {
+            const log_id = await registrar({ ...base_log, estado: "ok", respuesta: prep.directo, modelo: "sin_modelo" });
+            return res.json({ reply: prep.directo, log_id, usadas: null, limite: null });
+          }
+          crmCtx = prep;
+          // menú de las 10 preguntas: «crm:» solo, o el número elegido; si escribió su propia pregunta, sigue tal cual
+          const previo = [...messages].reverse().find((m) => m.role === "assistant")?.content || "";
+          const ic = interpretarCrm(ultima, previo);
+          if (ic.menu) {
+            const reply = textoMenu() + "\n\n" + pieCrm(crmCtx);
+            const log_id = await registrar({ ...base_log, pregunta: "crm: (menú)", estado: "ok", respuesta: "[Menú CRM]", modelo: "sin_modelo" });
+            return res.json({ reply, log_id, usadas: null, limite: null });
+          }
+          if (ic.plantilla) base_log.pregunta = "crm: plantilla " + ic.plantilla;
+          const ultimoMsg = [...messages].reverse().find((m) => m.role === "user");
+          if (ultimoMsg) ultimoMsg.content = ic.texto;
+        } catch (e) {
+          console.error("crm:", e?.message || e);
+          return res.status(500).json({ error: "No pude consultar el CRM, intenta de nuevo" });
         }
       }
 
@@ -535,9 +564,9 @@ Reglas:
         const system = [
           { type: "text", text: (await conocimiento.obtener()) + (REGLAS_FICHAS ? "\n\n" + REGLAS_FICHAS : ""), cache_control: { type: "ephemeral" } },
           { type: "text", text: ctx.texto, cache_control: { type: "ephemeral" } },
-          { type: "text", text: bloqueVendedor(p, sucursal) + (ctx.resumenProv ? textoProvincias(ctx.resumenProv, sucursal) : "") + (modoNota ? "\n\n" + promptNota() : modoLead ? "\n\n" + promptLead(hoyEC(), leadDatos.lead.nivel) : estiloActivo ? "\n\n" + REGLAS_ESTILO : "") },
+          { type: "text", text: bloqueVendedor(p, sucursal) + (ctx.resumenProv ? textoProvincias(ctx.resumenProv, sucursal) : "") + (modoNota ? "\n\n" + promptNota() : modoLead ? "\n\n" + promptLead(hoyEC(), leadDatos.lead.nivel) : modoCrm ? "\n\n" + promptCrm(hoyEC(), crmCtx.alcance) : estiloActivo ? "\n\n" + REGLAS_ESTILO : "") },
         ];
-        const tools = [...(ctx.filas?.length ? [TOOL_MERCADO] : []), ...(ctx.resumenProv ? [TOOL_PROVINCIA] : []), ...(ctx.fichas?.length ? [...TOOLS_FICHAS, TOOL_COSTO] : []), ...(ctx.tipo === "taxis" && ctx.taxis?.length ? TOOLS_TAXIS : [])];
+        const tools = modoCrm ? TOOLS_CRM : [...(ctx.filas?.length ? [TOOL_MERCADO] : []), ...(ctx.resumenProv ? [TOOL_PROVINCIA] : []), ...(ctx.fichas?.length ? [...TOOLS_FICHAS, TOOL_COSTO] : []), ...(ctx.tipo === "taxis" && ctx.taxis?.length ? TOOLS_TAXIS : [])];
         const conv = modoLead ? [{ role: "user", content: contextoLead(leadDatos) + "\n\nAnaliza este lead con el formato del MODO LEAD." }] : [...messages];
         const RONDAS = 6; // la última ronda obliga a responder con lo que ya se consultó
         let textos = "";
@@ -558,7 +587,8 @@ Reglas:
           const resultados = await Promise.all(llamadas.map(async (c) => {
             let out;
             try {
-              if (c.name === TOOL_MERCADO.name) out = consultarMercado(ctx.filas, c.input || {});
+              if (modoCrm && NOMBRES_CRM.has(c.name)) out = await ejecutarCrm(c.name, c.input || {}, crmCtx);
+              else if (c.name === TOOL_MERCADO.name) out = consultarMercado(ctx.filas, c.input || {});
               else if (c.name === TOOL_PROVINCIA.name && ctx.resumenProv) out = await consultarMercadoProvincia(admin, ctx.empresaId, c.input || {}, ctx.resumenProv.hasta);
               else if (NOMBRES_TAXIS.has(c.name) && ctx.taxis?.length) out = ejecutarTaxis(c.name, c.input || {}, { taxis: ctx.taxis, fichas: ctx.fichas, marcasPropias: ctx.marcasPropias, params: ctx.params });
               else if (c.name === TOOL_COSTO.name && ctx.fichas?.length) out = ejecutarCosto(c.input || {}, { fichas: ctx.fichas, marcasPropias: ctx.marcasPropias, params: ctx.params });
@@ -613,6 +643,7 @@ Reglas:
       const final = r.content.filter((b) => b.type === "text").map((b) => b.text).join("");
       let reply = r.__nota || final || r.__textos || "No pude armar la respuesta. Intenta de nuevo.";
       if (modoLead) reply = cerrarRespuestaLead(reply, { lead: leadDatos.lead, carga: leadDatos.carga });
+      else if (modoCrm) reply += "\n\n" + pieCrm(crmCtx);
       else if (modoNota) {
         const bloque = bloqueFaltantes(validarNota(reply)); // lista de lo que no quedó registrado, calculada desde la tabla
         if (bloque) reply += "\n\n" + bloque;
@@ -620,7 +651,8 @@ Reglas:
       const log_id = await registrar({
         ...base_log,
         estado: "ok",
-        respuesta: reply,
+        // en modo crm el registro guarda qué se consultó (herramientas y filtros), no los nombres de clientes mostrados
+        respuesta: modoCrm ? "[Consulta CRM] " + (crmCtx.auditoria.join(" | ") || "sin herramientas") : reply,
         modelo: model,
         tokens_entrada: uso.entrada,
         tokens_salida: uso.salida,
@@ -633,7 +665,7 @@ Reglas:
         admin.from("consultas_log").update(camposNota).eq("id", log_id).then(({ error }) => { if (error) console.error("nota_*:", error.message); });
       }
       if (log_id && messages.length === 1) {
-        if (!modoLead) calificarYGuardar({ admin, anthropic, modelo: process.env.CALIFICADOR_MODEL || "claude-haiku-4-5-20251001", logId: log_id, pregunta: ultima, modoNota });
+        if (!modoLead && !modoCrm) calificarYGuardar({ admin, anthropic, modelo: process.env.CALIFICADOR_MODEL || "claude-haiku-4-5-20251001", logId: log_id, pregunta: ultima, modoNota });
       }
     } catch (e) {
       console.error(e);

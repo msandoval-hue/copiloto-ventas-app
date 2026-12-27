@@ -8,7 +8,7 @@ export const AVISO_VERSION = "v1-2026-12";
 export const AVISO =
   "AVISO SOBRE EL USO DE DATOS\n" +
   "Los datos de clientes que consultas con «lead:» provienen del CRM de tu empresa y son de uso exclusivo para las gestiones comerciales de los vendedores de la empresa. " +
-  "Está prohibido copiarlos, compartirlos o usarlos fuera de esa gestión. Solo ves los clientes de tu cartera y tus consultas quedan registradas.\n\n" +
+  "Está prohibido copiarlos, compartirlos o usarlos fuera de esa gestión. Solo ves los clientes de tu cartera (o de tu equipo, si eres jefe) y tus consultas quedan registradas.\n\n" +
   "Si estás de acuerdo, escribe: lead: acepto";
 
 const norm = (s) => String(s ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9ñ ]+/g, " ").replace(/\s+/g, " ").trim();

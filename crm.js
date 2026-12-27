@@ -73,11 +73,16 @@ export function filaLead(l, { empresaId, cargaId, perfilPorNombre }) {
 }
 
 export function filasGestiones(l, empresaId) {
-  const out = [];
+  const out = [], vistas = new Set();
   for (const g of (Array.isArray(l.gestiones) ? l.gestiones : []).slice(-15)) {
     const f = fecha(g?.[0]);
     if (!f) continue;
-    out.push({ empresa_id: empresaId, lead_id: String(l.id).slice(0, 40), fecha: f, tipo: txt(g[1], 80) || "gestión", texto: ((g[3] === "NO_VINO" ? "[El resultado dice que el cliente NO vino] " : "") + (txt(g[2], 400) || "")).trim() });
+    const fila = { empresa_id: empresaId, lead_id: String(l.id).slice(0, 40), fecha: f, tipo: txt(g[1], 80) || "gestión", texto: ((g[3] === "NO_VINO" ? "[El resultado dice que el cliente NO vino] " : "") + (txt(g[2], 400) || "")).trim() };
+    // la base no admite dos gestiones idénticas (misma fecha, tipo y texto) del mismo lead: se descartan las repetidas
+    const k = fila.fecha + "|" + fila.tipo + "|" + fila.texto;
+    if (vistas.has(k)) continue;
+    vistas.add(k);
+    out.push(fila);
   }
   return out;
 }

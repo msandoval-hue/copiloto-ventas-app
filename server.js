@@ -11,6 +11,8 @@ import { registrarCasillero } from "./casillero.js";
 import { activaEquipo, prepararEquipo, extraerNota, MENU_EQUIPO } from "./equipo.js";
 import { ES_NOTA, validarNota, bloqueFaltantes, asegurarNota, INSTRUCCION_REPARAR } from "./nota.js";
 import { registrarAdmin } from "./admin.js";
+import { registrarCrm } from "./crm.js";
+import { ES_LEAD, prepararLead, contextoLead, promptLead, asegurarLead, INSTRUCCION_REPARAR_LEAD, cerrarRespuestaLead } from "./lead.js";
 import { registrarFichasAdmin } from "./fichas_admin.js";
 import { cargarFichas, textoFichas, TOOLS_FICHAS, NOMBRES_FICHAS, ejecutarFichas } from "./fichas.js";
 import { cargarParametros, TOOL_COSTO, ejecutarCosto } from "./costouso.js";
@@ -255,7 +257,9 @@ export function createApp({ admin, newAnon, anthropic, base, model }) {
   app.set("trust proxy", 1);
   // El CSV de mercado puede ser grande; el resto de rutas se mantiene en 100 KB.
   const jsonChico = express.json({ limit: "100kb" }), jsonGrande = express.json({ limit: "12mb" });
-  app.use((req, res, next) => (req.path === "/api/admin/mercado/importar" ? jsonGrande : jsonChico)(req, res, next));
+  // La carga del CRM llega como archivo comprimido (.json.gz) en bruto, con su propio tope.
+  const crudoCrm = express.raw({ type: () => true, limit: "30mb" });
+  app.use((req, res, next) => (req.path === "/api/admin/mercado/importar" ? jsonGrande : req.path === "/api/admin/crm/cargar" ? crudoCrm : jsonChico)(req, res, next));
   app.use(express.static("public"));
   const empresas = crearContexto(admin);
   const conocimiento = crearBase(admin, base);
@@ -274,6 +278,12 @@ export function createApp({ admin, newAnon, anthropic, base, model }) {
   }
 
   app.get("/health", (_req, res) => res.send("ok"));
+  // DIAGNÓSTICO TEMPORAL: lista las rutas /api/admin/crm registradas (borrar después)
+  app.get("/health/rutas", (_req, res) => {
+    const pila = app.router?.stack || app._router?.stack || [];
+    const rutas = pila.filter((l) => l.route).map((l) => Object.keys(l.route.methods).join(",").toUpperCase() + " " + l.route.path);
+    res.json({ total: rutas.length, crm: rutas.filter((r) => /crm/i.test(r)), admin: rutas.filter((r) => /admin/i.test(r)).length, crmImportado: typeof registrarCrm });
+  });
 
   app.post("/api/login", limitarLogin, async (req, res) => {
     const { email, password } = req.body || {};
@@ -381,6 +391,7 @@ export function createApp({ admin, newAnon, anthropic, base, model }) {
   registrarAdmin(app, { admin, auth, invalidarEmpresas: empresas.invalidar, invalidarBase: conocimiento.invalidar });
   registrarFichasAdmin(app, { admin, auth, invalidarFichas: empresas.invalidar });
   registrarTaxisAdmin(app, { admin, auth, invalidar: empresas.invalidar });
+  registrarCrm(app, { admin, auth, invalidar: () => {} });
   registrarCasillero(app, { admin, auth });
   registrarCalidad(app, { admin, auth });
   registrarNotificaciones(app, { admin, anthropic, modelo: process.env.CALIFICADOR_MODEL || "claude-haiku-4-5-20251001" });
@@ -448,8 +459,25 @@ Reglas:
       if (!messages.length) return res.status(400).json({ error: "Sin mensajes" });
       const ultima = [...messages].reverse().find((m) => m.role === "user")?.content || "";
       const modoNota = ES_NOTA.test(ultima);
-      const modoEquipo = activaEquipo(p, (req.body.messages || []).slice(-12).map((m) => ({ role: m.role === "assistant" ? "assistant" : "user", content: String(m.content || "") }))); // solo jefe o admin: la decisión la toma el servidor con el rol de la base
-      const base_log = { vendedor_id: p.id, empresa_id: empresaId, sucursal_id: p.sucursal_id, pregunta: ultima };
+      const modoLead = !modoNota && ES_LEAD.test(ultima);
+      const modoEquipo = !modoLead && activaEquipo(p, (req.body.messages || []).slice(-12).map((m) => ({ role: m.role === "assistant" ? "assistant" : "user", content: String(m.content || "") }))); // solo jefe o admin: la decisión la toma el servidor con el rol de la base
+      const base_log = { vendedor_id: p.id, empresa_id: empresaId, sucursal_id: p.sucursal_id, pregunta: modoLead ? "lead: (consulta de cartera)" : ultima };
+
+      // Modo lead: primero se busca el lead (aviso, permisos, coincidencias); las respuestas sin análisis no gastan consulta del día
+      let leadDatos = null;
+      if (modoLead) {
+        try {
+          const prep = await prepararLead({ admin, perfil: p, empresaId, texto: ultima });
+          if (prep.directo) {
+            const log_id = await registrar({ ...base_log, pregunta: "lead: (consulta sin análisis)", estado: "ok", respuesta: prep.directo, modelo: "sin_modelo" });
+            return res.json({ reply: prep.directo, log_id, usadas: null, limite: null });
+          }
+          leadDatos = prep;
+        } catch (e) {
+          console.error("lead:", e?.message || e);
+          return res.status(500).json({ error: "No pude consultar el lead, intenta de nuevo" });
+        }
+      }
 
       // Límite diario (el admin no tiene límite)
       let usadas = 0;
@@ -513,10 +541,10 @@ Reglas:
         const system = [
           { type: "text", text: (await conocimiento.obtener()) + (REGLAS_FICHAS ? "\n\n" + REGLAS_FICHAS : ""), cache_control: { type: "ephemeral" } },
           { type: "text", text: ctx.texto, cache_control: { type: "ephemeral" } },
-          { type: "text", text: bloqueVendedor(p, sucursal) + (ctx.resumenProv ? textoProvincias(ctx.resumenProv, sucursal) : "") + (modoNota ? "\n\n" + promptNota() : estiloActivo ? "\n\n" + REGLAS_ESTILO : "") },
+          { type: "text", text: bloqueVendedor(p, sucursal) + (ctx.resumenProv ? textoProvincias(ctx.resumenProv, sucursal) : "") + (modoNota ? "\n\n" + promptNota() : modoLead ? "\n\n" + promptLead(hoyEC(), leadDatos.lead.nivel) : estiloActivo ? "\n\n" + REGLAS_ESTILO : "") },
         ];
         const tools = [...(ctx.filas?.length ? [TOOL_MERCADO] : []), ...(ctx.resumenProv ? [TOOL_PROVINCIA] : []), ...(ctx.fichas?.length ? [...TOOLS_FICHAS, TOOL_COSTO] : []), ...(ctx.tipo === "taxis" && ctx.taxis?.length ? TOOLS_TAXIS : [])];
-        const conv = [...messages];
+        const conv = modoLead ? [{ role: "user", content: contextoLead(leadDatos) + "\n\nAnaliza este lead con el formato del MODO LEAD." }] : [...messages];
         const RONDAS = 6; // la última ronda obliga a responder con lo que ya se consultó
         let textos = "";
         for (let vuelta = 0; vuelta < RONDAS; vuelta++) {
@@ -548,7 +576,23 @@ Reglas:
           conv.push({ role: "user", content: resultados });
         }
         r.__textos = textos;
-        if (modoNota) {
+        if (modoLead) {
+          const ultimoTxt = r.content.filter((b) => b.type === "text").map((b) => b.text).join("");
+          const reparar = async (borrador) => {
+            const rr = await anthropic.messages.create({
+              model, max_tokens: 2500, system,
+              messages: [...conv, { role: "assistant", content: borrador || "Voy a armar el formato." }, { role: "user", content: INSTRUCCION_REPARAR_LEAD }],
+              ...(tools.length ? { tools, tool_choice: { type: "none" } } : {}),
+            });
+            const u1 = rr.usage || {};
+            uso.entrada += (u1.input_tokens || 0) + (u1.cache_creation_input_tokens || 0) + (u1.cache_read_input_tokens || 0);
+            uso.salida += u1.output_tokens || 0;
+            return rr.content.filter((b) => b.type === "text").map((b) => b.text).join("");
+          };
+          const sel = await asegurarLead({ ultimo: ultimoTxt, acumulado: textos, reparar });
+          if (sel.via !== "final") console.warn("lead: formato resuelto por la vía", sel.via);
+          r.__nota = sel.texto;
+        } else if (modoNota) {
           // El formato (perfil + 7 datos) se verifica en el servidor: si el modelo escribió la tabla antes de una herramienta o se la saltó, se recupera o se pide reescribir.
           const ultimoTxt = r.content.filter((b) => b.type === "text").map((b) => b.text).join("");
           const reparar = async (borrador) => {
@@ -574,7 +618,8 @@ Reglas:
 
       const final = r.content.filter((b) => b.type === "text").map((b) => b.text).join("");
       let reply = r.__nota || final || r.__textos || "No pude armar la respuesta. Intenta de nuevo.";
-      if (modoNota) {
+      if (modoLead) reply = cerrarRespuestaLead(reply, { lead: leadDatos.lead, carga: leadDatos.carga });
+      else if (modoNota) {
         const bloque = bloqueFaltantes(validarNota(reply)); // lista de lo que no quedó registrado, calculada desde la tabla
         if (bloque) reply += "\n\n" + bloque;
       }
@@ -588,13 +633,13 @@ Reglas:
       });
       res.json({ reply, log_id, usadas, limite });
       // Calidad de la pregunta: solo al abrir un caso (primer mensaje del chat); en segundo plano, sin demorar al asesor
-      const camposNota = modoNota ? extraerNota(reply) : {};
+      const camposNota = modoNota || modoLead ? { ...extraerNota(reply), ...(modoLead ? { lead_id: leadDatos.lead.lead_id, lead_nivel: leadDatos.lead.nivel } : {}) } : {};
       if (log_id && Object.keys(camposNota).length) {
         // guarda etapa, visitas y completitud de la nota para el análisis del jefe (en segundo plano)
         admin.from("consultas_log").update(camposNota).eq("id", log_id).then(({ error }) => { if (error) console.error("nota_*:", error.message); });
       }
       if (log_id && messages.length === 1) {
-        calificarYGuardar({ admin, anthropic, modelo: process.env.CALIFICADOR_MODEL || "claude-haiku-4-5-20251001", logId: log_id, pregunta: ultima, modoNota });
+        if (!modoLead) calificarYGuardar({ admin, anthropic, modelo: process.env.CALIFICADOR_MODEL || "claude-haiku-4-5-20251001", logId: log_id, pregunta: ultima, modoNota });
       }
     } catch (e) {
       console.error(e);

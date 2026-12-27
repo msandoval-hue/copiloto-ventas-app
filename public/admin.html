@@ -57,6 +57,7 @@
   <button data-t="calidad">Calidad de preguntas</button>
   <button data-t="fichas">Fichas técnicas</button>
   <button data-t="taxis">Taxis</button>
+  <button data-t="crm">CRM</button>
 </nav>
 <main id="main">Cargando…</main>
 <div id="msg"></div>
@@ -199,7 +200,75 @@ async function vTaxis() {
     aviso(`Importados ${j.importados} vehículos` + (j.por_verificar?.length ? ` (${j.por_verificar.length} con observaciones)` : "")); vTaxis();
   });
 }
-const pintar = () => ({ usuarios: vUsuarios, empresas: vEmpresas, conocimiento: vConocimiento, mercado: vMercado, casillero: vCasillero, consultas: vConsultas, calidad: vCalidad, fichas: vFichas, taxis: vTaxis })[tab]();
+
+// ---------- CRM: carga de datos y vínculo de vendedores ----------
+let crmEmp = "";
+async function subirCrm(q, file, reintento = true) {
+  const s = getSess();
+  const r = await fetch("/api/admin/crm/cargar?" + new URLSearchParams(q), { method: "POST", headers: { "Content-Type": "application/octet-stream", Authorization: "Bearer " + (s?.access_token || "") }, body: file });
+  if (r.status === 401 && reintento && await refrescar()) return subirCrm(q, file, false);
+  if (r.status === 401) { $("login").style.display = "flex"; throw new Error("Sesión vencida"); }
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) { const e = new Error(j.error || "Error al subir el archivo"); e.puedeForzar = !!j.puede_forzar; throw e; }
+  return j;
+}
+async function vCrm() {
+  await act(async () => {
+    if (!empresas.length) empresas = await api("/api/admin/empresas");
+    if (!crmEmp || !empresas.some(e => e.id === crmEmp)) crmEmp = empresas[0]?.id || "";
+    const r = crmEmp ? await api("/api/admin/crm?empresa_id=" + encodeURIComponent(crmEmp)) : { crms: [], cargas: [], asesores: [], usuarios: [], empresa: {} };
+    const hace = (iso) => iso ? new Date(iso).toLocaleString("es-EC", { timeZone: "America/Guayaquil", dateStyle: "short", timeStyle: "short" }) : "—";
+    const enProceso = r.cargas.some(c => c.estado === "en_proceso");
+    $("main").innerHTML = `
+      <div class="panel"><h3 style="margin-top:0">Cargar datos del CRM</h3>
+        <p class="mut" style="margin-top:0">Sube el archivo <b>.json.gz</b> que genera el adaptador del CRM de la empresa (no el Excel original del CRM). Primero se revisa; la carga solo se hace cuando confirmas. Los datos de clientes son de uso exclusivo para las gestiones de los vendedores de la empresa y cada asesor solo ve su cartera.</p>
+        <div class="grid">
+          <label>Empresa<select id="c_emp">${empresas.map(e => `<option value="${e.id}" ${e.id === crmEmp ? "selected" : ""}>${esc(e.nombre)}</option>`).join("")}</select></label>
+          <label>CRM de esta empresa<select id="c_crm">${r.crms.map(c => `<option value="${c.id}" ${r.empresa?.crm_tipo === c.id ? "selected" : ""}>${esc(c.nombre)}</option>`).join("")}</select></label>
+          <label>Archivo (.json.gz)<input id="c_file" type="file" accept=".gz,.json.gz"></label>
+        </div>
+        <div class="row"><button class="p" id="c_rev">Revisar archivo</button></div>
+        <div id="c_res"></div>
+      </div>
+      <h3>Historial de cargas ${enProceso ? '<span class="mut">(hay una carga en proceso; se actualiza sola)</span>' : ""}</h3>
+      <div class="tablewrap"><table><thead><tr><th>Fecha</th><th>CRM</th><th>Corte de los datos</th><th>Leads</th><th>Nuevos</th><th>Estado</th></tr></thead><tbody>
+      ${r.cargas.map(c => `<tr><td>${hace(c.creado_el)}</td><td>${esc(c.crm_tipo)}</td><td>${hace(c.corte)}</td><td>${(c.leads_total || 0).toLocaleString("es-EC")}</td><td>${(c.leads_nuevos || 0).toLocaleString("es-EC")}</td><td>${c.estado === "completa" ? "✓ completa" : c.estado === "en_proceso" ? "⏳ en proceso" : "⚠️ con error"}</td></tr>`).join("") || '<tr><td colspan="6" class="mut">Aún no hay cargas</td></tr>'}
+      </tbody></table></div>
+      <h3>Vincular vendedores con su nombre en el CRM</h3>
+      <p class="mut">Cada usuario del copiloto debe quedar vinculado al nombre exacto con que aparece en el CRM; así «lead:» le muestra solo su cartera. Nombres del CRM con leads: ${r.asesores.map(a => `<b>${esc(a.asesor)}</b> (${a.leads.toLocaleString("es-EC")})`).join(", ") || "—"}.</p>
+      <div class="tablewrap"><table><thead><tr><th>Usuario</th><th>Rol</th><th>Nombre en el CRM</th><th></th></tr></thead><tbody>
+      ${r.usuarios.map(u => `<tr><td>${esc(u.nombre || "")}</td><td>${esc(u.rol)}</td><td><select data-u="${u.id}"><option value="">— sin vínculo —</option>${r.asesores.map(a => `<option value="${esc(a.asesor)}" ${a.asesor === u.nombre_crm ? "selected" : ""}>${esc(a.asesor)}</option>`).join("")}${u.nombre_crm && !r.asesores.some(a => a.asesor === u.nombre_crm) ? `<option value="${esc(u.nombre_crm)}" selected>${esc(u.nombre_crm)}</option>` : ""}</select></td><td><button class="s c_vinc" data-u="${u.id}">Guardar</button></td></tr>`).join("") || '<tr><td colspan="4" class="mut">Sin usuarios</td></tr>'}
+      </tbody></table></div>`;
+    $("c_emp").onchange = () => { crmEmp = $("c_emp").value; vCrm(); };
+    document.querySelectorAll(".c_vinc").forEach(b => b.onclick = () => act(async () => {
+      const sel = document.querySelector(`select[data-u="${b.dataset.u}"]`);
+      await api("/api/admin/crm/vinculo", { method: "PUT", body: { empresa_id: crmEmp, perfil_id: b.dataset.u, nombre_crm: sel.value } }); aviso("Vínculo guardado ✓"); vCrm();
+    }));
+    const pintarRes = (x, final) => {
+      const niv = x.por_nivel || {}, v = x.validacion || {};
+      $("c_res").innerHTML = `<div class="panel" style="margin-top:10px">
+        <b>${esc(x.empresa)} · ${esc(x.crm)}</b> · datos al corte del <b>${esc(x.corte)}</b><br>
+        ${x.leads.toLocaleString("es-EC")} leads (${x.nuevos.toLocaleString("es-EC")} nuevos, ${x.actualizados.toLocaleString("es-EC")} ya existentes, ${x.abiertos.toLocaleString("es-EC")} abiertos) · ${x.con_gestiones.toLocaleString("es-EC")} con gestiones<br>
+        Niveles: Alta ${niv.Alta || 0} · Media ${niv.Media || 0} · Baja ${niv.Baja || 0} · Sin evaluar ${(niv["Sin evaluar"] || 0).toLocaleString("es-EC")}
+        ${v.cerrados_reales ? `<br>Validación del modelo en cerrados reales: ${v.cerrados_reales} cerrados, ${v.ganados} ganados${v.auc ? ", AUC " + v.auc : ""}` : ""}
+        ${(x.advertencias || []).length ? `<ul>${x.advertencias.map(a => `<li>⚠️ ${esc(a)}</li>`).join("")}</ul>` : ""}
+        ${final ? `<p><b>Carga iniciada ✓</b> Sigue en segundo plano (puede tardar un minuto); mira el historial.</p>` : `<div class="row"><button class="p" id="c_ok">Confirmar y cargar</button></div>`}</div>`;
+      if (!final) $("c_ok").onclick = () => act(async () => { const y = await subirCrm({ empresa_id: crmEmp, crm_tipo: $("c_crm").value, simular: "0", ...(x.__forzar ? { forzar: "1" } : {}) }, $("c_file").files[0]); pintarRes(y, true); aviso("Carga iniciada"); setTimeout(vCrm, 8000); });
+    };
+    $("c_rev").onclick = () => act(async () => {
+      const f = $("c_file").files[0]; if (!f) throw new Error("Elige el archivo .json.gz");
+      let x;
+      try { x = await subirCrm({ empresa_id: crmEmp, crm_tipo: $("c_crm").value, simular: "1" }, f); }
+      catch (e) {
+        if (!e.puedeForzar || !confirm(e.message + "\n\n¿Cargarlo de todas formas?")) throw e;
+        x = await subirCrm({ empresa_id: crmEmp, crm_tipo: $("c_crm").value, simular: "1", forzar: "1" }, f); x.__forzar = true;
+      }
+      pintarRes(x, false);
+    });
+    if (enProceso) { clearTimeout(vCrm.t); vCrm.t = setTimeout(() => { if (tab === "crm") vCrm(); }, 6000); }
+  });
+}
+const pintar = () => ({ usuarios: vUsuarios, empresas: vEmpresas, conocimiento: vConocimiento, mercado: vMercado, casillero: vCasillero, consultas: vConsultas, calidad: vCalidad, fichas: vFichas, taxis: vTaxis, crm: vCrm })[tab]();
 const optEmp = (sel) => '<option value="">— Sin empresa —</option>' + empresas.map(e => `<option value="${e.id}" ${e.id === sel ? "selected" : ""}>${esc(e.nombre)}</option>`).join("");
 const nomEmp = (id) => empresas.find(e => e.id === id)?.nombre || "—";
 const nomSuc = (id) => { for (const e of empresas) { const s = e.sucursales.find(x => x.id === id); if (s) return s.nombre; } return "—"; };

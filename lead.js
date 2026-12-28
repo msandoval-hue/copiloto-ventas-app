@@ -3,6 +3,7 @@
 // y el modelo redacta: perfil del cliente + los 7 datos + señales de cierre + siguiente paso. El nivel de probabilidad nunca lo cambia el modelo.
 import { validarNota, bloqueFaltantes } from "./nota.js";
 import { logicaTexto, desglose } from "./logica.js";
+import { evaluarAgenda, textoAgenda, fechaAg } from "./agenda.js";
 
 export const ES_LEAD = /^(?:[\s"'“”«»*_#>\-–—•]|📝)*leads?\s*[:：]/iu;
 export const AVISO_VERSION = "v1-2026-12";
@@ -137,6 +138,13 @@ export function contextoLead({ lead, gestiones, carga, extra, ahora = new Date()
   if (n && n.total >= 15) L.push(`Referencia histórica: de los leads de nivel ${lead.nivel} que ya se cerraron en este CRM, compraron ${n.ganados} de ${n.total}.`);
   else L.push("Referencia histórica: todavía hay pocos cerrados para validar este nivel; trata la probabilidad como orientativa.");
   if (s.otros_leads_abiertos?.length) L.push(`Atención: el mismo cliente tiene otros leads abiertos en el CRM: ${s.otros_leads_abiertos.join(", ")}.`);
+  { // agenda: próxima tarea frente al plazo según el nivel
+    const tc = carga.validacion?.tareas_corte;
+    const refMs = tc ? new Date(tc.replace(" ", "T") + ":00-05:00").getTime() : null;
+    const ev = refMs ? evaluarAgenda(lead.senales?.ind?.t, lead.nivel, refMs, !!lead.abierto) : { estado: "sin_dato" };
+    const tx = textoAgenda(ev, tc ? fechaAg(refMs) : "");
+    if (tx) L.push(tx);
+  }
   if (s.duplicado_de) L.push(`Este lead parece duplicado del lead ${s.duplicado_de}, que es el principal.`);
   L.push("Últimas gestiones del CRM (de la más antigua a la más reciente):");
   if (!gestiones.length) L.push("(el CRM no trae gestiones con comentario para este lead)");
@@ -168,11 +176,13 @@ Los 7 datos: una TABLA markdown de 4 columnas con EXACTAMENTE estas 7 filas en e
 | 7 | Idea de avalúo | ✅ / ⚠️ / ❌ | lo que cree el cliente / lo que estima el asesor; si no hay usado, «no aplica» |
 Estado: ✅ = el dato está completo en los datos (o «no aplica» con base); ⚠️ = incompleto o inferido (di qué falta); ❌ = no aparece (escribe «FALTA»). Cada celda de la última columna: máx. 12 palabras. Debajo de la tabla: «Completo: X de 7» (cuenta solo los ✅).
 Crédito F&I: UNA línea: «Crédito F&I: Alto / Posible / Bajo / Sin señales. Señal: [lo que dijo o hizo el cliente]. Derivado a F&I: Sí (fecha) / No registrado.» Alto = habla de crédito o financiamiento, pregunta por cuota, entrada, plazo, banco o tasa, o la forma de pago es mixta; Posible = forma de pago no definida o dudó entre contado y crédito; Bajo = contado claro; Sin señales = los datos no dicen. «Derivado a F&I: Sí» solo si los datos mencionan F&I, precalificación, banco, simulación o solicitud de crédito. Si es Alto o Posible y no está derivado, el Siguiente paso incluye derivar a F&I.
+Agenda: UNA línea solo si el bloque trae AGENDA con datos: «Agenda: próxima tarea [tipo] el [día], en N días (plazo máx. para el nivel: X días)» y, si está FUERA DE PLAZO, SIN TAREA o SOLO VENCIDAS, empieza con «⚠️». Si hay cita en el concesionario agendada, di cuándo; si no la hay y el nivel es Alta o Media, dilo. Si el bloque dice que no es concluyente o que no está cargado, omite esta línea.
+Cambio de tarea: solo si la AGENDA dice FUERA DE PLAZO, SIN TAREA o SOLO VENCIDAS, o si el nivel es Alta o Media y la próxima tarea es un mensaje sin cita agendada: UNA línea «Cambio de tarea: cambia la tarea del [fecha] ([tipo]) por [tarea de mayor impacto] el [día dentro del plazo], porque [razón con datos del bloque]». Orden de impacto: 1) cita en el concesionario (nueva visita, o volver a cerrar si ya visitó o tiene presupuesto), 2) llamada, 3) mensaje; EXCEPCIÓN: si el cliente tiene 3 o más «no contesta» (cifra del sistema), el orden entre llamada y mensaje se invierte (mensaje antes que llamada, porque no atiende) y lo dices en la razón. La razón empieza SIEMPRE por las visitas confirmadas y los presupuestos (cifras del sistema) y después los días sin gestión y el riesgo de enfriarse, sin inventar. NO propongas el cambio si las gestiones muestran que el propio cliente pidió esa fecha (viaja, «llámeme el...», espera un trámite o la cuota): en ese caso di en una línea que la fecha la pidió el cliente. El copiloto no modifica el CRM: el asesor cambia la tarea en Pilot.
 Etapa: una de primer contacto / cotizado / cita pendiente / visitó / negociando / enfriado (+30 días) / reserva-cierre / vendido / cerrado, y el riesgo principal en una frase.
 Señales de cierre: 2 a 4 señales concretas que SÍ aparecen en los datos (visitas, presupuesto, crédito, reserva, negociación, interés) y, si las hay, 1 o 2 señales de enfriamiento (no contesta, días sin gestión, pospone).
 Probabilidad de cierre: ${nivel}. Motivo: una línea con las señales que la sostienen. Empieza SIEMPRE con el nivel exacto del sistema.
 Falta preguntar: máx. 2 preguntas concretas, las que más cambian la decisión (salen de los FALTA).
-Siguiente paso: UNA sola acción con día sugerido y el WhatsApp listo para copiar (máx. 3 líneas, una sola pregunta fácil de responder, apoyado en algo que el cliente dijo). Si lleva más de 30 días sin respuesta, la acción es una reactivación con un motivo nuevo. Si hay una promoción vigente o un precio que cambie la decisión para el modelo de interés, dilo en una línea, solo si está en tu contexto. Si el lead está VENDIDO, el paso es postventa y pedir un referido; si está cerrado por perdido, di si vale la pena reactivarlo y con qué motivo nuevo.
+Siguiente paso: UNA sola acción con día sugerido (respeta el plazo de la AGENDA: si la próxima tarea está fuera de plazo o no existe, el día sugerido va dentro del plazo y debe quedar agendado en el CRM; para Alta o Media sin cita, la acción busca la cita en el concesionario) y el WhatsApp listo para copiar (máx. 3 líneas, una sola pregunta fácil de responder, apoyado en algo que el cliente dijo). Si lleva más de 30 días sin respuesta, la acción es una reactivación con un motivo nuevo. Si hay una promoción vigente o un precio que cambie la decisión para el modelo de interés, dilo en una línea, solo si está en tu contexto. Si el lead está VENDIDO, el paso es postventa y pedir un referido; si está cerrado por perdido, di si vale la pena reactivarlo y con qué motivo nuevo.
 
 REGLA VISITAS: una cita agendada, una cotización o una llamada NO son visitas. Usa las visitas confirmadas del sistema.`;
 
@@ -192,7 +202,7 @@ export async function asegurarLead({ ultimo, acumulado, reparar }) {
 }
 export const INSTRUCCION_REPARAR_LEAD =
   "Tu respuesta anterior no cumplió el formato del MODO LEAD. Escríbela de nuevo completa, sin texto antes ni después: Cliente, Perfil por completar, Resumen del negocio, la tabla de los 7 datos con las 7 filas, " +
-  "Completo: X de 7, Crédito F&I, Etapa, Señales de cierre, Probabilidad de cierre (con el nivel exacto del sistema), Falta preguntar y Siguiente paso. Si los datos no traen un dato, esa fila lleva ❌ y «FALTA».";
+  "Completo: X de 7, Crédito F&I, Agenda y Cambio de tarea (si corresponden), Etapa, Señales de cierre, Probabilidad de cierre (con el nivel exacto del sistema), Falta preguntar y Siguiente paso. Si los datos no traen un dato, esa fila lleva ❌ y «FALTA».";
 
 // El nivel lo fija el sistema: si el modelo escribió otro o lo omitió, se corrige la línea.
 export function fijarProbabilidad(reply, nivel) {

@@ -212,6 +212,15 @@ async function subirCrm(q, file, reintento = true) {
   if (!r.ok) { const e = new Error(j.error || "Error al subir el archivo"); e.puedeForzar = !!j.puede_forzar; throw e; }
   return j;
 }
+async function subirAgenda(q, file, reintento = true) {
+  const s = getSess();
+  const r = await fetch("/api/admin/crm/agenda?" + new URLSearchParams(q), { method: "POST", headers: { "Content-Type": "text/csv", Authorization: "Bearer " + (s?.access_token || "") }, body: file });
+  if (r.status === 401 && reintento && await refrescar()) return subirAgenda(q, file, false);
+  if (r.status === 401) { $("login").style.display = "flex"; throw new Error("Sesión vencida"); }
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) { const e = new Error(j.error || "Error al subir el reporte"); e.puedeForzar = !!j.puede_forzar; throw e; }
+  return j;
+}
 async function vCrm() {
   await act(async () => {
     if (!empresas.length) empresas = await api("/api/admin/empresas");
@@ -229,6 +238,15 @@ async function vCrm() {
         </div>
         <div class="row"><button class="p" id="c_rev">Revisar archivo</button></div>
         <div id="c_res"></div>
+      </div>
+      <div class="panel"><h3 style="margin-top:0">Agenda de tareas (reporte de tareas del CRM)</h3>
+        <p class="mut" style="margin-top:0">Sube cada mañana el reporte de <b>tareas pendientes</b> de Pilot (archivo .csv, solo de los vendedores). Se cruza con la cartera ya cargada y actualiza la agenda que ven «lead:» y «crm:». ${r.cargas.find(c => c.estado === "completa")?.validacion?.tareas_corte ? `Agenda cargada al <b>${esc(r.cargas.find(c => c.estado === "completa").validacion.tareas_corte)}</b>.` : "Aún no hay agenda cargada."}</p>
+        <div class="grid">
+          <label>Reporte de tareas (.csv)<input id="a_file" type="file" accept=".csv,text/csv"></label>
+          <label>Fecha y hora en que lo descargaste<input id="a_fecha" type="datetime-local" value="${new Date(Date.now() - 5 * 3600e3).toISOString().slice(0, 16)}"></label>
+        </div>
+        <div class="row"><button class="p" id="a_rev">Revisar reporte</button></div>
+        <div id="a_res"></div>
       </div>
       <h3>Historial de cargas ${enProceso ? '<span class="mut">(hay una carga en proceso; se actualiza sola)</span>' : ""}</h3>
       <div class="tablewrap"><table><thead><tr><th>Fecha</th><th>CRM</th><th>Corte de los datos</th><th>Leads</th><th>Nuevos</th><th>Estado</th></tr></thead><tbody>
@@ -264,6 +282,27 @@ async function vCrm() {
         x = await subirCrm({ empresa_id: crmEmp, crm_tipo: $("c_crm").value, simular: "1", forzar: "1" }, f); x.__forzar = true;
       }
       pintarRes(x, false);
+    });
+    const pintarAg = (x, final) => {
+      $("a_res").innerHTML = `<div class="panel" style="margin-top:10px">
+        <b>${esc(x.empresa)}</b> · agenda al <b>${esc(x.agenda_al)}</b><br>
+        ${x.tareas.toLocaleString("es-EC")} tareas · ${x.asignadas.toLocaleString("es-EC")} asignadas a un lead con certeza${x.sin_asignar ? ` · ${x.sin_asignar} sin asignar` : ""}<br>
+        ${x.leads_con_agenda.toLocaleString("es-EC")} leads con agenda: ${x.con_tarea_futura} con próxima tarea · ${x.sin_tarea_futura} sin tarea futura · ${x.con_vencidas} con tareas vencidas · ${x.con_cita} con cita en el concesionario<br>
+        ${(x.usuarios || []).map(u => `${esc(u.nombre)}: ${u.tareas} tareas`).join(" · ")}
+        ${(x.advertencias || []).length ? `<ul>${x.advertencias.map(a => `<li>⚠️ ${esc(a)}</li>`).join("")}</ul>` : ""}
+        ${final ? `<p><b>Agenda cargada ✓</b> (${x.actualizados} leads actualizados).</p>` : `<div class="row"><button class="p" id="a_ok">Confirmar y cargar</button></div>`}</div>`;
+      if (!final) $("a_ok").onclick = () => act(async () => { const y = await subirAgenda({ empresa_id: crmEmp, fecha: x.agenda_al, simular: "0", ...(x.__forzar ? { forzar: "1" } : {}) }, $("a_file").files[0]); pintarAg(y, true); aviso("Agenda cargada ✓"); });
+    };
+    $("a_rev").onclick = () => act(async () => {
+      const f = $("a_file").files[0]; if (!f) throw new Error("Elige el reporte de tareas (.csv)");
+      const fecha = ($("a_fecha").value || "").replace("T", " "); if (!fecha) throw new Error("Indica la fecha y hora en que descargaste el reporte");
+      let x;
+      try { x = await subirAgenda({ empresa_id: crmEmp, fecha, simular: "1" }, f); }
+      catch (e) {
+        if (!e.puedeForzar || !confirm(e.message + "\n\n¿Cargarlo de todas formas?")) throw e;
+        x = await subirAgenda({ empresa_id: crmEmp, fecha, simular: "1", forzar: "1" }, f); x.__forzar = true;
+      }
+      pintarAg(x, false);
     });
     if (enProceso) { clearTimeout(vCrm.t); vCrm.t = setTimeout(() => { if (tab === "crm") vCrm(); }, 6000); }
   });

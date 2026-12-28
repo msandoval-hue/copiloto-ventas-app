@@ -573,10 +573,11 @@ Reglas:
         for (let vuelta = 0; vuelta < RONDAS; vuelta++) {
           const ultima = vuelta === RONDAS - 1;
           r = await anthropic.messages.create({
-            model, max_tokens: 2500, system, messages: conv,
+            model, max_tokens: modoLead || modoCrm ? 6000 : 2500, system, messages: conv, // lead: y crm: llevan formato largo; con poco margen la respuesta se corta a mitad de la tabla
             ...(tools.length ? { tools, ...(ultima ? { tool_choice: { type: "none" } } : {}) } : {}),
           });
           const u0 = r.usage || {};
+          if (r.stop_reason === "max_tokens") console.warn(`respuesta cortada por límite de tokens (${modoLead ? "lead" : modoCrm ? "crm" : "chat"}, salida ${u0.output_tokens})`);
           uso.entrada += (u0.input_tokens || 0) + (u0.cache_creation_input_tokens || 0) + (u0.cache_read_input_tokens || 0);
           uso.salida += u0.output_tokens || 0;
           { const piece = r.content.filter((b) => b.type === "text").map((b) => b.text).join(""); if (piece) textos += (textos ? "\n" : "") + piece; }
@@ -604,7 +605,7 @@ Reglas:
           const ultimoTxt = r.content.filter((b) => b.type === "text").map((b) => b.text).join("");
           const reparar = async (borrador) => {
             const rr = await anthropic.messages.create({
-              model, max_tokens: 2500, system,
+              model, max_tokens: 6000, system,
               messages: [...conv, { role: "assistant", content: borrador || "Voy a armar el formato." }, { role: "user", content: INSTRUCCION_REPARAR_LEAD }],
               ...(tools.length ? { tools, tool_choice: { type: "none" } } : {}),
             });

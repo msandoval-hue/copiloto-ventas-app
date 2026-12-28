@@ -13,7 +13,8 @@ export function evaluarAgenda(t, nivel, refMs, abierto = true) {
   if (!t || typeof t !== "object") return { estado: "sin_dato" };
   const plazo = PLAZOS[nivel] ?? PLAZOS["Sin evaluar"];
   const fMs = ecMs(t.f), vfMs = ecMs(t.vf), cMs = ecMs(t.c);
-  const base = { plazo, grupo: t.g || null, tipo: t.tp || null, vencidas: t.v || 0, cita_ms: cMs, tiene_cita: !!cMs, n_futuras: t.n || 0 };
+  const vencTxt = (() => { if (!vfMs) return null; const d = diaEc(refMs) - diaEc(vfMs); const hm = String(t.vf).slice(11, 16); return d <= 0 ? `hoy a las ${hm}` : d === 1 ? `ayer a las ${hm}` : `hace ${d} días`; })();
+  const base = { plazo, vencida_txt: vencTxt, grupo: t.g || null, tipo: t.tp || null, vencidas: t.v || 0, cita_ms: cMs, tiene_cita: !!cMs, n_futuras: t.n || 0 };
   if (!fMs) {
     if (t.dud) return { ...base, estado: "no_concluyente" };
     return { ...base, estado: base.vencidas ? "solo_vencidas" : "sin_tarea", vencida_desde_dias: vfMs ? diaEc(refMs) - diaEc(vfMs) : null };
@@ -33,9 +34,9 @@ export function textoAgenda(ev, tcTxt) {
     case "cerrado": return "";
     case "no_concluyente": return `AGENDA${ref}: no se pudo ubicar con certeza la tarea de este cliente (nombre repetido en varios leads). No afirmes que tiene o no tarea agendada.`;
     case "sin_tarea": return `AGENDA${ref}: SIN TAREA AGENDADA (${reg}). Es una alerta: el siguiente paso debe incluir agendar algo.`;
-    case "solo_vencidas": return `AGENDA${ref}: SOLO TIENE TAREAS VENCIDAS (${ev.vencidas}${ev.vencida_desde_dias != null ? `, la más antigua hace ${ev.vencida_desde_dias} días` : ""}) y ninguna futura (${reg}). Es una alerta: hay que ejecutar o reagendar.`;
-    case "fuera_plazo": return `AGENDA${ref}: próxima tarea = ${GRUPOS[ev.grupo] || "tarea"} (${ev.tipo || "—"}) el ${fechaAg(ev.f_ms)}, en ${ev.en_dias} días; ${reg}: FUERA DE PLAZO por ${ev.exceso} días. ${ev.tiene_cita ? "" : "No hay cita en el concesionario agendada."}`;
-    default: return `AGENDA${ref}: próxima tarea = ${GRUPOS[ev.grupo] || "tarea"} (${ev.tipo || "—"}) el ${fechaAg(ev.f_ms)}, en ${ev.en_dias} días; ${reg}: dentro de plazo. ${ev.tiene_cita ? `Cita en el concesionario: ${fechaAg(ev.cita_ms)}.` : "No hay cita en el concesionario agendada."}${ev.vencidas ? ` Además tiene ${ev.vencidas} tarea(s) vencida(s).` : ""}`;
+    case "solo_vencidas": return `AGENDA${ref}: SOLO TIENE TAREAS VENCIDAS (${ev.vencidas}${ev.vencida_txt ? `, la más antigua venció ${ev.vencida_txt}` : ""}) y ninguna futura (${reg}). Es una alerta: hay que ejecutar o reagendar.`;
+    case "fuera_plazo": return `AGENDA${ref}: próxima tarea = ${GRUPOS[ev.grupo] || "tarea"} (${ev.tipo || "—"}) el ${fechaAg(ev.f_ms)}, ${ev.en_dias === 0 ? "hoy" : ev.en_dias === 1 ? "en 1 día" : `en ${ev.en_dias} días`}; ${reg}: FUERA DE PLAZO por ${ev.exceso} días. ${ev.tiene_cita ? "" : "No hay cita en el concesionario agendada."}`;
+    default: return `AGENDA${ref}: próxima tarea = ${GRUPOS[ev.grupo] || "tarea"} (${ev.tipo || "—"}) el ${fechaAg(ev.f_ms)}, ${ev.en_dias === 0 ? "hoy" : ev.en_dias === 1 ? "en 1 día" : `en ${ev.en_dias} días`}; ${reg}: dentro de plazo. ${ev.tiene_cita ? `Cita en el concesionario: ${fechaAg(ev.cita_ms)}.` : "No hay cita en el concesionario agendada."}${ev.vencidas ? ` Además tiene ${ev.vencidas} tarea(s) vencida(s)${ev.vencida_txt ? ` (la más antigua venció ${ev.vencida_txt})` : ""}.` : ""}`;
   }
 }
 

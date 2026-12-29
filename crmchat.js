@@ -85,10 +85,10 @@ function fila(r) {
   };
 }
 export { desglose };
-const agDe = (x, ctx) => (x._ag ??= (ctx.tareasMs ? evaluarAgenda(x.tarea, x.nivel, ctx.tareasMs, x.abierto) : { estado: "sin_dato" }));
+export const agDe = (x, ctx) => (x._ag ??= (ctx.tareasMs ? evaluarAgenda(x.tarea, x.nivel, ctx.tareasMs, x.abierto) : { estado: "sin_dato" }));
 const estadoDe = (r) => (r.ganado ? "ganado" : r.abierto ? "abierto" : r.masivo ? "cierre masivo" : "perdido");
 
-async function cargarCartera(admin, empresaId, carga) {
+export async function cargarCartera(admin, empresaId, carga) {
   const llave = `${carga.id}|${carga.validacion?.tareas_corte || ""}`; // la agenda se actualiza sin nueva carga: cambia la llave
   const hit = cache.get(empresaId);
   if (hit && hit.cargaId === llave && Date.now() - hit.t < CACHE_MS) return hit.filas;

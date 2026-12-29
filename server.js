@@ -13,7 +13,8 @@ import { ES_NOTA, validarNota, bloqueFaltantes, asegurarNota, INSTRUCCION_REPARA
 import { registrarAdmin } from "./admin.js";
 import { registrarCrm } from "./crm.js";
 import { ES_CRM, activaCrm, prepararCrm, interpretarCrm, textoMenu, TOOLS_CRM, NOMBRES_CRM, ejecutarCrm, promptCrm, pieCrm } from "./crmchat.js";
-import { ES_LEAD, prepararLead, contextoLead, promptLead, asegurarLead, INSTRUCCION_REPARAR_LEAD, cerrarRespuestaLead } from "./lead.js";
+import { ES_LEAD, menuSiguiente, prepararLead, contextoLead, promptLead, asegurarLead, INSTRUCCION_REPARAR_LEAD, cerrarRespuestaLead } from "./lead.js";
+import { listaVendedor, textoMenuV } from "./menuvendedor.js";
 import { registrarFichasAdmin } from "./fichas_admin.js";
 import { cargarFichas, textoFichas, TOOLS_FICHAS, NOMBRES_FICHAS, ejecutarFichas } from "./fichas.js";
 import { cargarParametros, TOOL_COSTO, ejecutarCosto } from "./costouso.js";
@@ -454,7 +455,8 @@ Reglas:
       if (!messages.length) return res.status(400).json({ error: "Sin mensajes" });
       const ultima = [...messages].reverse().find((m) => m.role === "user")?.content || "";
       const modoNota = ES_NOTA.test(ultima);
-      const modoLead = !modoNota && ES_LEAD.test(ultima);
+      const textoMenuLead = menuSiguiente(messages); // el asesor acaba de ver el menú y escribió solo un número
+      const modoLead = !modoNota && (ES_LEAD.test(ultima) || !!textoMenuLead);
       const modoCrm = !modoNota && !modoLead && activaCrm(p, (req.body.messages || []).slice(-12).map((m) => ({ role: m.role === "assistant" ? "assistant" : "user", content: String(m.content || "") })));
       const modoEquipo = !modoLead && !modoCrm && activaEquipo(p, (req.body.messages || []).slice(-12).map((m) => ({ role: m.role === "assistant" ? "assistant" : "user", content: String(m.content || "") }))); // solo jefe o admin: la decisión la toma el servidor con el rol de la base
       const base_log = { vendedor_id: p.id, empresa_id: empresaId, sucursal_id: p.sucursal_id, pregunta: modoLead ? "lead: (consulta de cartera)" : modoCrm ? ultima.slice(0, 400) : ultima };
@@ -463,7 +465,12 @@ Reglas:
       let leadDatos = null;
       if (modoLead) {
         try {
-          const prep = await prepararLead({ admin, perfil: p, empresaId, texto: ultima });
+          const prep = await prepararLead({ admin, perfil: p, empresaId, texto: textoMenuLead || ultima });
+          if (prep.menu != null) { // menú cerrado: listas fijas calculadas por el servidor, sin modelo y sin gastar consulta del día
+            const r = prep.menu === 0 ? { reply: textoMenuV(), total: null } : await listaVendedor({ admin, perfil: p, empresaId, carga: prep.carga, n: prep.menu });
+            const log_id = await registrar({ ...base_log, pregunta: `lead: menú ${prep.menu}`, estado: "ok", respuesta: `[Lista del vendedor ${prep.menu}] ${r.total == null ? "sin lista" : r.total + " clientes"}`, modelo: "sin_modelo" });
+            return res.json({ reply: r.reply, log_id, usadas: null, limite: null });
+          }
           if (prep.directo) {
             const log_id = await registrar({ ...base_log, pregunta: "lead: (consulta sin análisis)", estado: "ok", respuesta: prep.directo, modelo: "sin_modelo" });
             return res.json({ reply: prep.directo, log_id, usadas: null, limite: null });

@@ -63,7 +63,7 @@ export function interpretarCrm(ultimo, previoAsistente = "") {
 
 // ---------- cartera en memoria (cache por empresa y carga) ----------
 const COLS = "lead_id,grado_interes,motivo,cliente,asesor_crm,asesor_perfil_id,rol_asesor,abierto,ganado,cierre_masivo,estado_crm,motivo_cierre,origen,grupo_origen,producto,creado_el,dias_sin_gestion,visitas,visitas_dudosas,presupuestos,contactos,no_contesta,necesidades,score,nivel";
-const JSON_COLS = ",regateo:senales->>regateo,modelo_def:senales->>modelo,tramite:senales->>tramite,negoc:senales->>negoc,posterga:senales->>posterga,vinf:senales->>visita_inferida,ind:senales->ind,otros:senales->otros_leads_abiertos,cred:senales->>cred_aprob,reserva:senales->>reserva";
+const JSON_COLS = ",regateo:senales->>regateo,modelo_def:senales->>modelo,tramite:senales->>tramite,negoc:senales->>negoc,posterga:senales->>posterga,vinf:senales->>visita_inferida,vnc:senales->>vis_noconf,vor:senales->>vis_origen,pvc:senales->>ppto_vistas_cli,pult:senales->>ppto_ult_vista,ind:senales->ind,otros:senales->otros_leads_abiertos,cred:senales->>cred_aprob,reserva:senales->>reserva";
 const cache = new Map();
 
 function fila(r) {
@@ -76,6 +76,7 @@ function fila(r) {
     creado: r.creado_el ? diaEc(new Date(r.creado_el).getTime()) : null,
     dias: r.dias_sin_gestion == null ? null : Number(r.dias_sin_gestion),
     vis: r.visitas || 0, dud: r.visitas_dudosas || 0, ppto: r.presupuestos || 0, cont: r.contactos || 0, nc: r.no_contesta || 0, nec: r.necesidades || 0,
+    vnc: Number(r.vnc ?? s.vis_noconf) > 0, vor: Number(r.vor ?? s.vis_origen) > 0, pvc: Number(r.pvc ?? s.ppto_vistas_cli) || 0, pult: r.pult ?? s.ppto_ult_vista ?? null,
     score: r.score ?? 0, nivel: r.nivel || "Sin evaluar",
     h1c: ind.h1c ?? null, g7: ind.g7 ?? 0, g14: ind.g14 ?? 0, ult: ind.ult_evento ? diaEc(new Date(ind.ult_evento + "T12:00:00-05:00").getTime()) : null,
     tarea: ind.t || null,
@@ -282,7 +283,7 @@ function ejecutar(nombre, f, ctx) {
     const orde = [...a.filas].sort(orden);
     return {
       total_coinciden: orde.length, mostrando: Math.min(lim, orde.length), corte: fechaCorta(ctx.corte),
-      leads: orde.slice(0, lim).map((x) => ({ id: x.id, cliente: x.cliente, vendedor: x.asesor || "sin asignar", modelo: x.producto || "sin modelo", nivel: x.nivel, estado: estadoDe(x), visitas: x.vis, presupuestos: x.ppto, no_contesta: x.nc, dias_sin_gestion: diasTxt(x), origen: x.origen, ...(f.explicar ? (() => { const dg = desglose(x); return { puntos: x.score, desglose: dg.lineas, suma_desglose: dg.suma, ...(dg.suma !== x.score ? { aviso: "el desglose no cuadra con el puntaje del sistema; explica solo lo que sí aparece" } : {}), observaciones: x.porque || "" }; })() : {}), ...(estadoDe(x) === "perdido" ? { motivo_cierre: x.motivo || "sin motivo" } : {}), ...(x.abierto && ctx.tareasMs ? agendaCampos(x, ctx) : {}) })),
+      leads: orde.slice(0, lim).map((x) => ({ id: x.id, cliente: x.cliente, vendedor: x.asesor || "sin asignar", modelo: x.producto || "sin modelo", nivel: x.nivel, estado: estadoDe(x), visitas: x.vis, ...(x.vor ? { visita_solo_por_origen: true } : {}), ...(x.vnc ? { visita_sin_confirmar: true } : {}), presupuestos: x.ppto, ...(x.pvc > 0 ? { cliente_abrio_presupuesto: true } : {}), no_contesta: x.nc, dias_sin_gestion: diasTxt(x), origen: x.origen, ...(f.explicar ? (() => { const dg = desglose(x); return { puntos: x.score, desglose: dg.lineas, suma_desglose: dg.suma, ...(dg.suma !== x.score ? { aviso: "el desglose no cuadra con el puntaje del sistema; explica solo lo que sí aparece" } : {}), observaciones: x.porque || "" }; })() : {}), ...(estadoDe(x) === "perdido" ? { motivo_cierre: x.motivo || "sin motivo" } : {}), ...(x.abierto && ctx.tareasMs ? agendaCampos(x, ctx) : {}) })),
     };
   }
   if (nombre === "contar_por") {

@@ -49,7 +49,7 @@ function tareaInd(t) {
   if (!t || typeof t !== "object") return null;
   const f = (x) => (FDT.test(String(x || "")) ? String(x) : null);
   return { n: Math.max(0, Math.min(999, parseInt(t.n) || 0)), v: Math.max(0, Math.min(999, parseInt(t.v) || 0)), f: f(t.f), g: GRP.includes(t.g) ? t.g : null,
-    tp: t.tp ? String(t.tp).slice(0, 40) : null, vf: f(t.vf), c: f(t.c), q: t.q === "n" ? "n" : t.q === "a" ? "a" : null, dud: t.dud ? 1 : 0 };
+    tp: t.tp ? String(t.tp).slice(0, 40) : null, vf: f(t.vf), vtp: t.vtp ? String(t.vtp).slice(0, 40) : null, c: f(t.c), q: t.q === "n" ? "n" : t.q === "a" ? "a" : null, dud: t.dud ? 1 : 0 };
 }
 export function filaLead(l, { empresaId, cargaId, perfilPorNombre }) {
   const id = txt(l?.id, 40)?.trim();
@@ -75,6 +75,8 @@ export function filaLead(l, { empresaId, cargaId, perfilPorNombre }) {
     senales: {
       ...Object.fromEntries(Object.entries(s).map(([k, v]) => [String(k).slice(0, 30), !!v])),
       notas: txt(l.notas, 600) || "", evidencia_visita: txt(l.evidencia_visita, 120) || "", visita_inferida: !!l.visita_inferida, cita_efectiva: ent(l.cita_efectiva),
+      vis_noconf: l.visita_no_confirmada ? 1 : 0, vis_origen: l.visita_solo_origen ? 1 : 0, ppto_ev: ent(l.presupuestos_eventos), ppto_vistas: ent(l.presupuesto_vistas), ppto_vistas_cli: ent(l.presupuesto_vistas_cliente),
+      ppto_ult_vista: /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/.test(String(l.presupuesto_ult_vista || "")) ? String(l.presupuesto_ult_vista) : null,
       otros_leads_abiertos: (Array.isArray(l.otros_leads_abiertos) ? l.otros_leads_abiertos : []).slice(0, 5).map((x) => String(x).slice(0, 40)),
       duplicado_de: l.duplicado_de ? String(l.duplicado_de).slice(0, 40) : null,
       ind: l.ind && typeof l.ind === "object"

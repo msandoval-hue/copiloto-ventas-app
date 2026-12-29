@@ -7,8 +7,8 @@ export function logicaTexto(validacion) {
 El sistema suma puntos por señales que el vendedor dejó registradas en el CRM. Más puntos = más probabilidad de compra. No es una predicción exacta: sirve para priorizar el tiempo.
 Niveles: Alta = 10 puntos o más · Media = 6 a 9 · Baja = 1 a 5 · Sin evaluar = 0 o menos (casi no hay señales registradas).
 Puntos:
-- Visitas al concesionario (lo que más pesa): 1 visita = 5, 2 visitas = 7, 3 o más = 9. Una visita deducida del texto, sin evento registrado, suma +3 y se marca «verificar». El mismo día cuenta una vez. Las tareas de visita cerradas con «el cliente no vino» no cuentan.
-- Presupuesto: +3, y +1 más si se actualizó 2 veces o más. Análisis de necesidades: +2.
+- Visitas al concesionario (lo que más pesa): 1 visita = 5, 2 visitas = 7, 3 o más = 9. Cuentan las tareas de visita (si el resultado no dice que el cliente no vino), el test drive, una cita efectiva movida a mano, y por regla el origen Showroom o Web asignado a un vendedor (mínimo 1; si no hay tarea de visita registrada se avisa para confirmarla con el cliente). El paso «Cita efectiva» que el CRM asigna solo al iniciar el proceso NO prueba que el cliente vino: suma solo +2 como «visita sin confirmar» (0 si el último grado es No show). Una visita deducida del texto, sin evento registrado, suma +3 y se marca «verificar». El mismo día cuenta una vez.
+- Presupuesto: +3 (se cuentan presupuestos distintos; editar el mismo presupuesto no suma). Si el cliente abrió el presupuesto electrónico: +1 una sola vez (no cuentan las aperturas que hace el propio vendedor justo después de moverlo). Análisis de necesidades: +2.
 - Grado de interés del CRM: Hot A +3, Hot B +2, Hot C −1, No show o cita web +1.
 - Origen: Referidos +4, Showroom +2, Ferias +1, Web +1.
 - Contactos registrados (llamadas, WhatsApp, correos): 1 o 2 = +1; 3 o más = +2.
@@ -25,8 +25,10 @@ export function desglose(x) {
   const L = [], add = (t, p) => { if (p) L.push(`${t}: ${p > 0 ? "+" : ""}${p}`); return p; };
   let s = 0;
   s += add(`Visitas (${x.vis})`, x.vis === 0 ? 0 : x.vis === 1 ? 5 : x.vis === 2 ? 7 : 9);
+  if (x.vnc) s += add("Visita sin confirmar (solo el paso inicial «Cita efectiva»)", 2);
   if (x.vinf && x.vis === 0) s += add("Visita deducida del texto (verificar)", 3);
-  if (x.ppto > 0) s += add(`Presupuesto${x.ppto >= 2 ? " actualizado 2+ veces" : ""}`, 3 + (x.ppto >= 2 ? 1 : 0));
+  if (x.ppto > 0) s += add(`Presupuesto (${x.ppto} distinto${x.ppto === 1 ? "" : "s"})`, 3);
+  if (x.pvc > 0) s += add("El cliente abrió el presupuesto", 1);
   if (x.nec) s += add("Análisis de necesidades", 2);
   const g = x.grado || "";
   s += add(`Grado de interés (${x.grado || "sin dato"})`, g.includes("hot a") ? 3 : g.includes("hot b") ? 2 : g.includes("hot c") ? -1 : g.includes("no show") || g.includes("cita web") ? 1 : 0);

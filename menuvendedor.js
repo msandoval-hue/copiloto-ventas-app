@@ -45,7 +45,7 @@ function lineas(rows, ctx, accionDe) {
     const ag = agendaTxt(a);
     const prod = (String(x.producto || "").replace(/\s*\(.*$/, "").slice(0, 34).trim()) || "sin modelo";
     return [
-      `${i + 1}. ${x.id} · ${x.cliente || "sin nombre"} · ${prod} · ${x.nivel} (${x.score} pts) · ${plural(x.vis, "visita", "visitas")}, ${plural(x.ppto, "presupuesto", "presupuestos")} · última gestión ${hace(x._hoy)}`,
+      `${i + 1}. ${x.id} · ${x.cliente || "sin nombre"} · ${prod} · ${x.nivel} (${x.score} pts) · ${plural(x.vis, "visita", "visitas")}${x.vor ? " (por origen, sin tarea de visita)" : ""}${x.vnc ? ", 1 visita sin confirmar" : ""}, ${plural(x.ppto, "presupuesto", "presupuestos")}${x.pvc > 0 ? " (el cliente lo abrió)" : ""} · última gestión ${hace(x._hoy)}`,
       `   ${ag ? `Agenda: ${ag}. ` : ""}→ ${accionDe(x, a)}`,
     ];
   });

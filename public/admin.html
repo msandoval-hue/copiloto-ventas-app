@@ -321,7 +321,7 @@ async function vUsuarios() {
       <div id="formU"></div>
       <div class="tablewrap"><table><thead><tr><th>Nombre</th><th>Correo</th><th>Rol</th><th>Empresa</th><th>Sucursal</th><th>Límite/día</th><th>Hoy</th><th>Estado</th></tr></thead><tbody>
       ${usuarios.map(u => `<tr class="click" data-id="${u.id}"><td>${esc(u.nombre)}</td><td>${esc(u.email || "—")}</td>
-        <td><span class="tag ${u.rol === "admin" || u.rol === "jefe" ? "adm" : ""}">${u.rol}</span></td><td>${esc(nomEmp(u.empresa_id))}</td><td>${esc(nomSuc(u.sucursal_id))}</td>
+        <td><span class="tag ${["admin", "jefe", "bdc", "fi"].includes(u.rol) ? "adm" : ""}">${({ bdc: "BDC", fi: "F&I" })[u.rol] || u.rol}</span></td><td>${esc(nomEmp(u.empresa_id))}</td><td>${esc(nomSuc(u.sucursal_id))}</td>
         <td>${u.rol === "admin" ? "sin límite" : u.limite_diario ?? "<span class='mut'>empresa</span>"}</td>
         <td>${u.hoy}${u.bloqueadas_hoy ? ` <span class="tag bad">${u.bloqueadas_hoy} bloq.</span>` : ""}</td>
         <td><span class="tag ${u.activo ? "ok" : "bad"}">${u.activo ? "activo" : "inactivo"}</span></td></tr>`).join("")}
@@ -338,7 +338,7 @@ function formUsuario(u) {
       <label>${nuevo ? "Clave (mín. 8 caracteres)" : "Nueva clave (vacío = no cambiar)"}<input id="u_pass" type="text" autocomplete="off"></label>
       <label>Nombre<input id="u_nombre" value="${esc(u.nombre || "")}"></label>
       <label>Teléfono / WhatsApp<input id="u_tel" value="${esc(u.telefono || "")}" placeholder="+593 9XXXXXXXX"></label>
-      <label>Rol<select id="u_rol"><option value="vendedor" ${u.rol === "vendedor" ? "selected" : ""}>Vendedor</option><option value="jefe" ${u.rol === "jefe" ? "selected" : ""}>Jefe de ventas (ve a su equipo)</option><option value="admin" ${u.rol === "admin" ? "selected" : ""}>Administrador</option></select></label>
+      <label>Rol<select id="u_rol"><option value="vendedor" ${u.rol === "vendedor" ? "selected" : ""}>Vendedor</option><option value="jefe" ${u.rol === "jefe" ? "selected" : ""}>Jefe de ventas (ve a su equipo)</option><option value="bdc" ${u.rol === "bdc" ? "selected" : ""}>BDC (consulta el estatus de los negocios con lead:)</option><option value="fi" ${u.rol === "fi" ? "selected" : ""}>F&amp;I (consulta el estatus de los negocios con lead:)</option><option value="admin" ${u.rol === "admin" ? "selected" : ""}>Administrador</option></select></label>
       <label>Empresa<select id="u_emp">${optEmp(u.empresa_id)}</select></label>
       <label>Sucursal<select id="u_suc"></select></label>
       <label>Límite de consultas por día<input id="u_lim" type="number" min="0" placeholder="vacío = el de la empresa" value="${u.limite_diario ?? ""}"></label>

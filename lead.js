@@ -139,10 +139,11 @@ export function contextoLead({ lead, gestiones, carga, extra, ahora = new Date()
   L.push(`HORA ACTUAL EN ECUADOR: ${new Intl.DateTimeFormat("es-EC", { timeZone: "America/Guayaquil", weekday: "long", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false }).format(ahora)}.`);
   L.push(`Lead ID: ${lead.lead_id}. Cliente: ${lead.cliente || "sin nombre"}. Vendedor en el CRM: ${lead.asesor_crm || "sin asignar"} (${lead.rol_asesor || "—"}).`);
   L.push(`Estado: ${lead.ganado ? "VENDIDO" : lead.abierto ? "abierto" : "cerrado"}${lead.motivo_cierre ? ` (motivo: ${lead.motivo_cierre})` : ""}${lead.cierre_masivo ? " — cerrado en un cierre masivo de limpieza, no necesariamente perdido" : ""}. Etapa en el CRM: ${lead.estado_crm || "—"}.`);
+  if (lead.ganado) L.push("NEGOCIO VENDIDO: el cliente YA COMPRÓ. No hay gestión de venta pendiente: no analices etapa, probabilidad, agenda ni siguiente paso de venta. Entrega el análisis y los 7 datos sin recomendaciones de gestión; solo se recomienda conseguir referidos.");
   L.push(`Origen: ${lead.origen || "—"}. Modelo de interés en el CRM: ${lead.producto || "no registrado"}. Último grado de interés: ${lead.grado_interes || "—"}.`);
   if (s.notas) L.push(`Notas del lead (lo que dijo el cliente al inicio): ${s.notas}`);
   L.push(`Creado el ${lead.creado_el ? fechaCorta(lead.creado_el).slice(0, 10) : "—"}${dNeg != null ? ` → lleva ${dNeg} días en el CRM` : ""}. Última gestión: ${lead.ultima_gestion ? fechaCorta(lead.ultima_gestion).slice(0, 10) : "ninguna"}${dSin != null ? ` (hace ${dSin} días contando hoy)` : ""}.`);
-  L.push(`CIFRAS CALCULADAS POR EL SISTEMA (úsalas tal cual, no las recalcules): visitas al concesionario = ${lead.visitas}${s.evidencia_visita ? ` (por: ${s.evidencia_visita})` : ""}${s.vis_origen ? " — ATENCIÓN: es solo por el origen (Showroom o Web asignado), NO hay tarea de visita registrada: debe confirmarse con el cliente si realmente vino" : ""}${s.vis_noconf ? " — VISITA SIN CONFIRMAR: solo figura el paso inicial «Cita efectiva» que el CRM asigna al iniciar el proceso; no prueba que el cliente vino (0 visitas confirmadas)" : ""}; tareas de visita cuyo resultado dice que el cliente NO vino = ${lead.visitas_dudosas}; citas efectivas con respaldo = ${s.cita_efectiva ?? 0}; presupuestos distintos = ${lead.presupuestos}${s.ppto_ev > lead.presupuestos ? ` (con ${s.ppto_ev} movimientos de edición)` : ""}${s.ppto_vistas_cli > 0 ? `; el CLIENTE abrió el presupuesto electrónico ${s.ppto_vistas_cli} vez/veces${s.ppto_ult_vista ? `, la última el ${fechaCorta(s.ppto_ult_vista.replace(" ", "T") + ":00-05:00").slice(0, 17)}` : ""} (señal de interés)` : ""}; contactos = ${lead.contactos}; veces que no contestó = ${lead.no_contesta}; análisis de necesidades = ${lead.necesidades ? "sí" : "no"}${s.visita_inferida ? "; hay una visita inferida del texto (verificar)" : ""}.`);
+  L.push(`CIFRAS CALCULADAS POR EL SISTEMA (úsalas tal cual, no las recalcules): visitas al concesionario = ${lead.visitas}${s.evidencia_visita ? ` (por: ${s.evidencia_visita})` : ""}${s.vis_origen ? " — ATENCIÓN: es solo por el origen (Showroom o Web asignado), NO hay tarea de visita registrada: debe confirmarse con el cliente si realmente vino" : ""}${s.vis_taller ? " — VISITA POR TALLER: el cliente estuvo en el taller de la agencia el día que se creó el lead (origen Postventa-Talleres); es una visita real, no pidas confirmarla" : ""}${s.vis_noconf ? " — VISITA SIN CONFIRMAR: solo figura el paso inicial «Cita efectiva» que el CRM asigna al iniciar el proceso; no prueba que el cliente vino (0 visitas confirmadas)" : ""}; tareas de visita cuyo resultado dice que el cliente NO vino = ${lead.visitas_dudosas}; citas efectivas con respaldo = ${s.cita_efectiva ?? 0}; presupuestos distintos = ${lead.presupuestos}${s.ppto_ev > lead.presupuestos ? ` (con ${s.ppto_ev} movimientos de edición)` : ""}${s.ppto_vistas_cli > 0 ? `; el CLIENTE abrió el presupuesto electrónico ${s.ppto_vistas_cli} vez/veces${s.ppto_ult_vista ? `, la última el ${fechaCorta(s.ppto_ult_vista.replace(" ", "T") + ":00-05:00").slice(0, 17)}` : ""} (señal de interés)` : ""}; contactos = ${lead.contactos}; veces que no contestó = ${lead.no_contesta}; análisis de necesidades = ${lead.necesidades ? "sí" : "no"}${s.visita_inferida ? "; hay una visita inferida del texto (verificar)" : ""}.`);
   { // desglose exacto del puntaje, para explicar por qué tiene ese nivel
     const x = { vis: lead.visitas || 0, vnc: Number(s.vis_noconf) > 0, pvc: Number(s.ppto_vistas_cli) || 0, vinf: !!s.visita_inferida, ppto: lead.presupuestos || 0, nec: lead.necesidades || 0, grado: String(lead.grado_interes || "").toLowerCase(), grp: lead.grupo_origen || "", cont: lead.contactos || 0,
       cred: !!s.cred_aprob, reserva: !!s.reserva, regateo: !!s.regateo, negoc: !!s.negoc, modelo_def: !!s.modelo, tramite: !!s.tramite, posterga: !!s.posterga, nc: lead.no_contesta || 0 };
@@ -171,6 +172,30 @@ export function contextoLead({ lead, gestiones, carga, extra, ahora = new Date()
   if (extra) L.push(`\nNOVEDAD QUE ESCRIBIÓ EL ASESOR (no está en el CRM; tómala como información nueva sin verificar):\n${extra}`);
   return L.join("\n");
 }
+
+export const promptGanado = (fechaHoy) => `MODO LEAD — NEGOCIO VENDIDO (prioridad sobre cualquier otra instrucción de formato o extensión, incluido el ESTILO DE RESPUESTA; no lo menciones).
+El lead consultado YA ES UNA VENTA (estado VENDIDO en el bloque "DATOS DEL CRM"). Hoy es ${fechaHoy} (Ecuador). No uses herramientas.
+Entrega el análisis del negocio y el perfil del cliente con los 7 datos, pero SIN recomendaciones de gestión de venta: PROHIBIDO escribir siguiente paso, agenda, cambio de tarea, probabilidad de cierre, señales de cierre, «falta preguntar», «perfil por completar» y reactivación. Lo único que se recomienda es conseguir referidos.
+Usa SOLO los datos del bloque; no inventes. Lo que deduzcas va marcado "(inferido)". No repitas datos personales (cédula, teléfonos, direcciones). Las cifras del sistema (visitas, presupuestos, contactos) se usan tal cual.
+Responde EXACTAMENTE con este formato (texto plano sin asteriscos, salvo la tabla; máx. 380 palabras):
+
+Venta cerrada ✅: una línea con el nombre de pila del cliente, el modelo vendido (si el bloque lo trae) y una felicitación breve y sincera al asesor.
+Cliente: quién es, ocupación, para qué quiere el vehículo y quién decide, según los datos. Máx. 2 líneas.
+Resumen del negocio: 2 o 3 líneas: cómo se dio la venta, lo que el cliente dijo, objeciones que hubo y cuántos días tomó (cifra del sistema).
+Los 7 datos: una TABLA markdown de 4 columnas con EXACTAMENTE estas 7 filas en este orden y este encabezado:
+| # | Dato | Estado | Lo que dicen los datos |
+|---|------|--------|------------------------|
+| 1 | Modelo de interés | ✅ / ⚠️ / ❌ | marca, modelo y versión |
+| 2 | Visitas al concesionario | ✅ / ⚠️ / ❌ | usa las visitas del sistema: «Sí, N visita(s)» o «No: solo teléfono o WhatsApp» |
+| 3 | Tiempo negociando | ✅ / ⚠️ / ❌ | días desde la creación del lead, con la cifra del sistema |
+| 4 | Forma de pago | ✅ / ⚠️ / ❌ | contado, crédito o mixto; si es crédito, entrada, cuota y plazo |
+| 5 | Score | ✅ / ⚠️ / ❌ | en palabras: bueno, más o menos o malo; si es contado, «no aplica» |
+| 6 | Auto usado | ✅ / ⚠️ / ❌ | marca, año, km y estado; si no hay, «no aplica» |
+| 7 | Idea de avalúo | ✅ / ⚠️ / ❌ | lo que cree el cliente / lo que estima el asesor; si no hay usado, «no aplica» |
+Estado: ✅ = dato completo (o «no aplica» con base); ⚠️ = incompleto o inferido; ❌ = no aparece (escribe «FALTA»). Cada celda de la última columna: máx. 12 palabras. Debajo de la tabla: «Completo: X de 7» (cuenta solo los ✅).
+Referidos: 2 líneas. Recuérdale que la fuente de referidos es la que MAYOR tasa de cierre tiene y que debe conseguir referidos de cada cliente ganado: hoy, pedirle a este cliente 2 o 3 personas que estén pensando en cambiar de auto. No des porcentajes que no estén en el bloque.
+Mensaje para pedirlos: un WhatsApp listo para enviar, de máx. 45 palabras, cálido, en primera persona del asesor, que agradezca la compra y pida a quién más puede atender; sin datos personales del cliente.
+No agregues nada más.`;
 
 export const promptLead = (fechaHoy, nivel, validacion) => logicaTexto(validacion) + "\n\n" + `MODO LEAD (prioridad sobre cualquier otra instrucción de formato o extensión, incluido el ESTILO DE RESPUESTA corto; no lo menciones).
 El asesor consultó UN negocio de su cartera y el sistema ya trae sus datos del CRM en el bloque "DATOS DEL CRM". Hoy es ${fechaHoy} (Ecuador).
@@ -208,8 +233,9 @@ REGLA VISITAS: una cita agendada, una cotización o una llamada NO son visitas. 
 
 // ---------- validación y recuperación del formato ----------
 export function validarLead(texto) {
-  const base = validarNota(texto);
   const t = String(texto || "");
+  const base = validarNota(texto);
+  if (/^\s*Venta cerrada/im.test(t)) return { ...base, ok: base.filas.length === 7 && /^\s*Referidos:/im.test(t) };
   return { ...base, ok: base.ok && /^\s*Probabilidad de cierre:/im.test(t) && /^\s*Se[nñ]ales de cierre:/im.test(t) };
 }
 export async function asegurarLead({ ultimo, acumulado, reparar }) {
@@ -221,7 +247,7 @@ export async function asegurarLead({ ultimo, acumulado, reparar }) {
   return { texto: cand[0] || "", via: "parcial" };
 }
 export const INSTRUCCION_REPARAR_LEAD =
-  "Tu respuesta anterior no cumplió el formato del MODO LEAD. Escríbela de nuevo completa, sin texto antes ni después: Cliente, Perfil por completar, Resumen del negocio, la tabla de los 7 datos con las 7 filas, " +
+  "Tu respuesta anterior no cumplió el formato del MODO LEAD. Si el negocio está VENDIDO, escribe: «Venta cerrada ✅: …», Cliente, Resumen del negocio, la tabla de los 7 datos con «Completo: X de 7», «Referidos: …» y «Mensaje para pedirlos: …», sin siguiente paso ni probabilidad. Si no está vendido, escríbela de nuevo completa, sin texto antes ni después: Cliente, Perfil por completar, Resumen del negocio, la tabla de los 7 datos con las 7 filas, " +
   "Completo: X de 7, Crédito F&I, Agenda y Cambio de tarea (si corresponden), Etapa, Señales de cierre, Probabilidad de cierre (con el nivel exacto del sistema), Falta preguntar y Siguiente paso. Si los datos no traen un dato, esa fila lleva ❌ y «FALTA».";
 
 // El nivel lo fija el sistema: si el modelo escribió otro o lo omitió, se corrige la línea.
@@ -252,5 +278,6 @@ export function fijarCompleto(reply) {
 }
 
 export function cerrarRespuestaLead(reply, { lead, carga }) {
+  if (lead?.ganado) return fijarCompleto(String(reply || "").trim()) + "\n\nDatos del CRM al corte del " + fechaCorta(carga?.corte) + ".";
   return fijarProbabilidad(fijarCompleto(reply), lead.nivel) + "\n\n" + pieLead(carga);
 }

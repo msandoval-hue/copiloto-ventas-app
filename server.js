@@ -13,7 +13,7 @@ import { ES_NOTA, validarNota, bloqueFaltantes, asegurarNota, INSTRUCCION_REPARA
 import { registrarAdmin } from "./admin.js";
 import { registrarCrm } from "./crm.js";
 import { ES_CRM, activaCrm, prepararCrm, interpretarCrm, textoMenu, TOOLS_CRM, NOMBRES_CRM, ejecutarCrm, promptCrm, pieCrm } from "./crmchat.js";
-import { ES_LEAD, menuSiguiente, prepararLead, contextoLead, promptLead, asegurarLead, INSTRUCCION_REPARAR_LEAD, cerrarRespuestaLead } from "./lead.js";
+import { ES_LEAD, menuSiguiente, prepararLead, contextoLead, promptLead, promptGanado, asegurarLead, INSTRUCCION_REPARAR_LEAD, cerrarRespuestaLead } from "./lead.js";
 import { listaVendedor, textoMenuV } from "./menuvendedor.js";
 import { registrarFichasAdmin } from "./fichas_admin.js";
 import { cargarFichas, textoFichas, TOOLS_FICHAS, NOMBRES_FICHAS, ejecutarFichas } from "./fichas.js";
@@ -571,9 +571,9 @@ Reglas:
         const system = [
           { type: "text", text: (await conocimiento.obtener()) + (REGLAS_FICHAS ? "\n\n" + REGLAS_FICHAS : ""), cache_control: { type: "ephemeral" } },
           { type: "text", text: ctx.texto, cache_control: { type: "ephemeral" } },
-          { type: "text", text: bloqueVendedor(p, sucursal) + (ctx.resumenProv ? textoProvincias(ctx.resumenProv, sucursal) : "") + (modoNota ? "\n\n" + promptNota() : modoLead ? "\n\n" + promptLead(hoyEC(), leadDatos.lead.nivel, leadDatos.carga.validacion) : modoCrm ? "\n\n" + promptCrm(hoyEC(), crmCtx.alcance, crmCtx.validacion) : estiloActivo ? "\n\n" + REGLAS_ESTILO : "") },
+          { type: "text", text: bloqueVendedor(p, sucursal) + (ctx.resumenProv ? textoProvincias(ctx.resumenProv, sucursal) : "") + (modoNota ? "\n\n" + promptNota() : modoLead ? "\n\n" + (leadDatos.lead.ganado ? promptGanado(hoyEC()) : promptLead(hoyEC(), leadDatos.lead.nivel, leadDatos.carga.validacion)) : modoCrm ? "\n\n" + promptCrm(hoyEC(), crmCtx.alcance, crmCtx.validacion) : estiloActivo ? "\n\n" + REGLAS_ESTILO : "") },
         ];
-        const tools = modoCrm ? TOOLS_CRM : [...(ctx.filas?.length ? [TOOL_MERCADO] : []), ...(ctx.resumenProv ? [TOOL_PROVINCIA] : []), ...(ctx.fichas?.length ? [...TOOLS_FICHAS, TOOL_COSTO] : []), ...(ctx.tipo === "taxis" && ctx.taxis?.length ? TOOLS_TAXIS : [])];
+        const tools = modoLead && leadDatos.lead.ganado ? [] : modoCrm ? TOOLS_CRM : [...(ctx.filas?.length ? [TOOL_MERCADO] : []), ...(ctx.resumenProv ? [TOOL_PROVINCIA] : []), ...(ctx.fichas?.length ? [...TOOLS_FICHAS, TOOL_COSTO] : []), ...(ctx.tipo === "taxis" && ctx.taxis?.length ? TOOLS_TAXIS : [])];
         const conv = modoLead ? [{ role: "user", content: contextoLead(leadDatos) + "\n\nAnaliza este lead con el formato del MODO LEAD." }] : [...messages];
         const RONDAS = 6; // la última ronda obliga a responder con lo que ya se consultó
         let textos = "";
